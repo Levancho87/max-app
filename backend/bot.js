@@ -1,6 +1,4 @@
-const TOKEN =
-  process.env.MAX_BOT_TOKEN ||
-  'f9LHodD0cOJzxAQnPM7jAu6sYfm8DxGtBRWtzKFp__NzH7p6Bsu-s2hCzMZYrx_Q9gYIc9vCIYXWKMnbfeWR';
+const TOKEN = 'f9LHodD0cOJzxAQnPM7jAu6sYfm8DxGtBRWtzKFp__NzH7p6Bsu-s2hCzMZYrx_Q9gYIc9vCIYXWKMnbfeWR';
 const API_BASE = 'https://botapi.max.ru';
 
 async function api(method, path, { query = {}, body } = {}) {
@@ -71,4 +69,33 @@ async function handleUpdate(update) {
   await sendStartMessage(userId, chatId);
 }
 
-module.exports = { handleUpdate, sendStartMessage, api };
+async function pollUpdates() {
+  let marker = undefined;
+  console.log('MAX bot polling started');
+
+  while (true) {
+    try {
+      const data = await api('GET', '/updates', {
+        query: { timeout: 30, marker, limit: 100 },
+      });
+
+      const updates = Array.isArray(data.updates) ? data.updates : [];
+      for (const update of updates) {
+        try {
+          await handleUpdate(update);
+        } catch (err) {
+          console.error('Failed to handle update:', err.message);
+        }
+      }
+
+      if (data.marker !== undefined && data.marker !== null) {
+        marker = data.marker;
+      }
+    } catch (err) {
+      console.error('MAX polling error:', err.message);
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+  }
+}
+
+pollUpdates();
