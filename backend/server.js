@@ -1,11 +1,36 @@
 const express = require('express');
 const cors = require('cors');
-require('./bot');
+const { handleUpdate } = require('./bot');
 
 const app = express();
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
+
+const WEBHOOK_SECRET = process.env.MAX_BOT_SECRET;
+
+app.use((req, res, next) => {
+  console.log(`[${new Date().toISOString()}] ${req.method} ${req.originalUrl}`);
+  next();
+});
+
+app.post('/webhook', (req, res) => {
+  console.log('[webhook] Входящее обновление:', JSON.stringify(req.body));
+
+  if (WEBHOOK_SECRET) {
+    const secret = req.get('X-Max-Bot-Api-Secret');
+    if (secret !== WEBHOOK_SECRET) {
+      console.warn('[webhook] Неверный или отсутствующий секретный заголовок');
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+  }
+
+  res.status(200).json({ ok: true });
+
+  handleUpdate(req.body).catch((err) => {
+    console.error('[webhook] Ошибка обработки обновления:', err.message);
+  });
+});
 
 let requests = [];
 
