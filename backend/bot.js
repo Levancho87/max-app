@@ -1,18 +1,18 @@
 async function handleUpdate(update) {
   const text = update && update.message && (update.message.body?.text ?? update.message.text);
-
   if (typeof text !== 'string' || text.trim() !== '/start') {
     return;
   }
 
   const chatId = update.message?.recipient?.chat_id;
-  if (!chatId) {
+  if (!chatId || !process.env.BOT_TOKEN) {
     return;
   }
 
-  const response = await fetch(`https://botapi.max.ru/messages?access_token=${process.env.BOT_TOKEN}`, {
+  const response = await fetch('https://platform-api2.max.ru/messages', {
     method: 'POST',
     headers: {
+      'Authorization': process.env.BOT_TOKEN,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
