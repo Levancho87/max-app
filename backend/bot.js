@@ -69,33 +69,4 @@ async function handleUpdate(update) {
   await sendStartMessage(userId, chatId);
 }
 
-async function pollUpdates() {
-  let marker = undefined;
-  console.log('MAX bot polling started');
-
-  while (true) {
-    try {
-      const data = await api('GET', '/updates', {
-        query: { timeout: 30, marker, limit: 100 },
-      });
-
-      const updates = Array.isArray(data.updates) ? data.updates : [];
-      for (const update of updates) {
-        try {
-          await handleUpdate(update);
-        } catch (err) {
-          console.error('Failed to handle update:', err.message);
-        }
-      }
-
-      if (data.marker !== undefined && data.marker !== null) {
-        marker = data.marker;
-      }
-    } catch (err) {
-      console.error('MAX polling error:', err.message);
-      await new Promise((resolve) => setTimeout(resolve, 3000));
-    }
-  }
-}
-
-pollUpdates();
+module.exports = { handleUpdate };

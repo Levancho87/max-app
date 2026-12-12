@@ -1,6 +1,6 @@
 const express = require('express');
 const cors = require('cors');
-require('./bot');
+const { handleUpdate } = require('./bot');
 
 const app = express();
 
@@ -35,6 +35,17 @@ app.post('/api/requests/:id/vote', (req, res) => {
 
   request.votes += 1;
   res.json(request);
+});
+
+app.post('/webhook', (req, res) => {
+  const update = req.body;
+  res.status(200).json({ ok: true });
+
+  if (!update || typeof update !== 'object') return;
+
+  handleUpdate(update).catch((err) => {
+    console.error('Failed to handle webhook update:', err.message);
+  });
 });
 
 // Настройка порта для Layero
