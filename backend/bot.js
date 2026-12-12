@@ -1,3 +1,5 @@
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const API_BASE = 'https://platform-api2.max.ru';
 
@@ -6,21 +8,28 @@ function sleep(ms) {
 }
 
 async function sendStartMessage(chatId) {
-  const response = await fetch(`${API_BASE}/messages`, {
-    method: 'POST',
-    headers: {
-      'Authorization': BOT_TOKEN,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      text: 'Привет! Я помогу тебе узнать мнение друзей о твоей покупке. Нажми кнопку ниже!',
-      chat_id: chatId,
-    }),
-  });
+  console.log(`[ОТПРАВКА] Отправляю сообщение в чат ${chatId}...`);
+  try {
+    // chat_id передается в URL, а не в теле
+    const response = await fetch(`${API_BASE}/messages?chat_id=${chatId}`, {
+      method: 'POST',
+      headers: {
+        'Authorization': BOT_TOKEN,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        text: 'Привет! Я помогу тебе узнать мнение друзей о твоей покупке. Нажми кнопку ниже!',
+      }),
+    });
 
-  if (!response.ok) {
-    const errorText = await response.text().catch(() => '');
-    throw new Error(`Send message failed: ${response.status} ${errorText}`);
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => '');
+      console.error(`[ОШИБКА ОТПРАВКИ] ${response.status} ${errorText}`);
+    } else {
+      console.log(`[УСПЕХ] Сообщение отправлено!`);
+    }
+  } catch (error) {
+    console.error(`[СЕТЕВАЯ ОШИБКА]`, error);
   }
 }
 
@@ -33,6 +42,7 @@ async function pollUpdates() {
 
   while (true) {
     try {
+      console.log('[ЦИКЛ] Делаю запрос к MAX (ожидание сообщений)...');
       const url = new URL(`${API_BASE}/updates`);
       url.searchParams.set('timeout', '30');
       if (marker !== undefined && marker !== null) {
@@ -47,27 +57,36 @@ async function pollUpdates() {
       });
 
       if (!response.ok) {
-        const errorText = await response.text().catch(() => '');
-        console.error(`Updates request failed: ${response.status} ${errorText}`);
+        console.error(`[ОШИБКА ЗАПРОСА] ${response.status}`);
         await sleep(1000);
         continue;
       }
 
       const data = await response.json();
       const updates = Array.isArray(data.updates) ? data.updates : [];
+      
+      if (updates.length > 0) {
+        console.log(`[ПОЛУЧЕНО СООБЩЕНИЙ]: ${updates.length}`);
+      }
 
       for (const update of updates) {
-        if (update?.type !== 'message_created') {
+        if (update?.update_type !== 'message_created') {
           continue;
         }
 
         const text = update?.message?.body?.text ?? update?.message?.text;
-        if (text !== '/start') {
+        console.log(`[ТЕКСТ СООБЩЕНИЯ]: "${text}"`);
+
+        if (text !== '/start' && text !== 'start') {
           continue;
         }
 
+        // Берем chat_id из получателя (recipient), это надежнее для личных диалогов
         const chatId = update?.message?.recipient?.chat_id;
+        console.log(`[CHAT ID]: ${chatId}`);
+        
         if (!chatId) {
+          console.log('[ОШИБКА] Не удалось найти chat_id');
           continue;
         }
 
@@ -78,7 +97,7 @@ async function pollUpdates() {
         marker = data.marker;
       }
     } catch (error) {
-      console.error('Polling error:', error);
+      console.error('[КРИТИЧЕСКАЯ ОШИБКА ЦИКЛА]:', error);
       await sleep(1000);
     }
   }
