@@ -46,9 +46,19 @@ app.get('/api/requests', (req, res) => {
   res.json(requests);
 });
 
+// Начальный набор реакций для комментария
+const createReactions = () => ({
+  '👍': { count: 0, reactedUsers: [] },
+  '❤️': { count: 0, reactedUsers: [] },
+  '😂': { count: 0, reactedUsers: [] },
+  '🔥': { count: 0, reactedUsers: [] },
+  '😮': { count: 0, reactedUsers: [] },
+  '😢': { count: 0, reactedUsers: [] },
+});
+
 // API для создания заявки с картинкой
 app.post('/api/requests', upload.single('image'), (req, res) => {
-  const { title, price, pinnedComment } = req.body;
+  const { title, price, pinnedComment, creatorId } = req.body;
   const imageUrl = req.file ? req.file.filename : null;
   const newRequest = {
     id: Date.now(),
@@ -58,6 +68,8 @@ app.post('/api/requests', upload.single('image'), (req, res) => {
     approve_votes: 0,
     reject_votes: 0,
     pinnedComment: pinnedComment && pinnedComment !== 'null' ? pinnedComment : null,
+    adminLink: null,
+    creatorId: creatorId || null,
     comments: [],
     voters: [],
   };
@@ -94,11 +106,72 @@ app.post('/api/requests/:id/comments', (req, res) => {
   const request = requests.find(r => r.id === id);
   if (request) {
     const { text, author } = req.body || {};
-    request.comments.push({ text, author });
+    request.comments.push({
+      id: Date.now(),
+      text,
+      author,
+      reactions: createReactions(),
+    });
     res.status(201).json(request);
   } else {
     res.status(404).json({ error: 'Заявка не найдена' });
   }
+});
+
+// API для постановки/снятия реакции на комментарий
+app.post('/api/requests/:id/comments/:commentId/reaction', (req, res) => {
+  const id = Number(req.params.id);
+  const request = requests.find(r => r.id === id);
+  if (!request) {
+    return res.status(404).json({ error: 'Заявка не найдена' });
+  }
+
+  const comment = request.comments.find(c => String(c.id) === String(req.params.commentId));
+  if (!comment) {
+    return res.status(404).json({ error: 'Комментарий не найден' });
+  }
+
+  const { emoji, userId } = req.body || {};
+  if (!emoji || !comment.reactions[emoji]) {
+    return res.status(400).json({ error: 'Недопустимая реакция' });
+  }
+  if (!userId && userId !== 0) {
+    return res.status(400).json({ error: 'Не указан пользователь' });
+  }
+
+  const reaction = comment.reactions[emoji];
+  const reactedUsers = reaction.reactedUsers || [];
+  const index = reactedUsers.findIndex(u => String(u) === String(userId));
+
+  if (index !== -1) {
+    // Пользователь уже ставил такую реакцию — снимаем
+    reactedUsers.splice(index, 1);
+    reaction.count = Math.max(0, reaction.count - 1);
+  } else {
+    // Ставит впервые — добавляем
+    reactedUsers.push(userId);
+    reaction.count += 1;
+  }
+  reaction.reactedUsers = reactedUsers;
+
+  res.json(request);
+});
+
+// API для прикрепления/изменения ссылки администратора
+app.post('/api/requests/:id/admin-link', (req, res) => {
+  const id = Number(req.params.id);
+  const request = requests.find(r => r.id === id);
+  if (!request) {
+    return res.status(404).json({ error: 'Заявка не найдена' });
+  }
+
+  const { link, userId } = req.body || {};
+  if (String(userId) !== String(request.creatorId)) {
+    return res.status(403).json({ error: 'Недостаточно прав' });
+  }
+
+  request.adminLink = link ? link : null;
+  res.json(request);
 });
 
 // API для обновления закрепленной ссылки администратора

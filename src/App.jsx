@@ -4,16 +4,27 @@ import './App.css'
 
 const API_URL = 'https://max-app-backend-main.layero.app/api/requests'
 
+const REACTION_EMOJIS = ['👍', '❤️', '😂', '🔥', '😮', '😢']
+const QUICK_EMOJIS = ['👍', '❤️', '😂', '🔥', '😮', '😢', '😡', '🎉']
+
+const getReactionCount = (comment, emoji) => {
+  const reaction = comment?.reactions?.[emoji]
+  if (typeof reaction === 'number') return reaction
+  return reaction?.count || 0
+}
+
 function App() {
   const [requests, setRequests] = useState([])
   const [screen, setScreen] = useState('home')
   const [userName, setUserName] = useState('Гость')
+  const [currentUserId, setCurrentUserId] = useState('guest')
   const [name, setName] = useState('')
   const [price, setPrice] = useState('')
   const [image, setImage] = useState(null)
-  const [pinnedInputs, setPinnedInputs] = useState({})
+  const [adminLinkInputs, setAdminLinkInputs] = useState({})
   const [commentText, setCommentText] = useState({})
   const [openComments, setOpenComments] = useState({})
+  const [readCounts, setReadCounts] = useState({})
 
   const fetchRequests = async () => {
     try {
@@ -31,8 +42,17 @@ function App() {
     console.log('MAX User:', user)
     const firstName = user?.first_name || 'Гость'
     setUserName(firstName)
+    setCurrentUserId(user?.id ?? 'guest')
     fetchRequests()
   }, [])
+
+  useEffect(() => {
+    const counts = {}
+    requests.forEach((request) => {
+      counts[request.id] = Number(localStorage.getItem('read_' + request.id) || 0)
+    })
+    setReadCounts(counts)
+  }, [requests])
 
   const handleVote = async (id, type) => {
     const userId = window.WebApp?.initDataUnsafe?.user?.id || 'guest'
@@ -53,7 +73,14 @@ function App() {
   }
 
   const toggleComments = (id) => {
-    setOpenComments((prev) => ({ ...prev, [id]: !prev[id] }))
+    const willOpen = !openComments[id]
+    if (willOpen) {
+      const request = requests.find((r) => r.id === id)
+      const count = request?.comments?.length || 0
+      localStorage.setItem('read_' + id, String(count))
+      setReadCounts((prev) => ({ ...prev, [id]: count }))
+    }
+    setOpenComments((prev) => ({ ...prev, [id]: willOpen }))
   }
 
   const handleComment = async (id) => {
@@ -72,22 +99,39 @@ function App() {
     }
   }
 
-  const startEditPinned = (request) => {
-    setPinnedInputs((prev) => ({ ...prev, [request.id]: request.pinnedComment || '' }))
-  }
-
-  const handleSavePinned = async (id) => {
-    const value = (pinnedInputs[id] || '').trim()
+  const handleReaction = async (requestId, commentId, emoji) => {
     try {
-      await fetch(`${API_URL}/${id}/pinned`, {
-        method: 'PUT',
+      await fetch(`${API_URL}/${requestId}/comments/${commentId}/reaction`, {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pinnedComment: value || null }),
+        body: JSON.stringify({ emoji, userId: currentUserId }),
       })
-      setPinnedInputs((prev) => ({ ...prev, [id]: '' }))
       await fetchRequests()
     } catch (error) {
-      console.error('Failed to update pinned comment', error)
+      console.error('Failed to add reaction', error)
+    }
+  }
+
+  const appendEmoji = (id, emoji) => {
+    setCommentText((prev) => ({ ...prev, [id]: (prev[id] || '') + emoji }))
+  }
+
+  const handleSaveAdminLink = async (id) => {
+    const link = (adminLinkInputs[id] || '').trim()
+    try {
+      const response = await fetch(`${API_URL}/${id}/admin-link`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ link: link || null, userId: currentUserId }),
+      })
+      if (response.status === 403) {
+        alert('Только автор запроса может изменить ссылку!')
+        return
+      }
+      setAdminLinkInputs((prev) => ({ ...prev, [id]: '' }))
+      await fetchRequests()
+    } catch (error) {
+      console.error('Failed to update admin link', error)
     }
   }
 
@@ -98,6 +142,7 @@ function App() {
       formData.append('title', name)
       formData.append('price', price)
       formData.append('pinnedComment', 'null')
+      formData.append('creatorId', String(window.WebApp?.initDataUnsafe?.user?.id ?? 'guest'))
 
       if (image) {
         const compressed = await imageCompression(image, {
@@ -174,58 +219,102 @@ function App() {
                       </button>
                     </div>
 
-                    <button
-                      className="secondary-button comments-toggle"
-                      type="button"
-                      onClick={() => toggleComments(request.id)}
-                    >
-                      💬 Комментарии
-                    </button>
+                    <div className="comments-toggle-wrap">
+                      {Math.max(
+                        0,
+                        (request.comments?.length || 0) - (readCounts[request.id] || 0),
+                      ) > 0 && (
+                        <span className="unread-badge">
+                          {Math.max(
+                            0,
+                            (request.comments?.length || 0) - (readCounts[request.id] || 0),
+                          )}
+                        </span>
+                      )}
+                      <button
+                        className="secondary-button comments-toggle"
+                        type="button"
+                        onClick={() => toggleComments(request.id)}
+                      >
+                        💬 Комментарии ({request.comments?.length || 0})
+                      </button>
+                    </div>
 
                     {openComments[request.id] && (
                       <div className="comments-block">
-                        {request.pinnedComment && (
-                          <div className="pinned-comment">
-                            <span>
-                              📌 <b>От администратора:</b> {request.pinnedComment}
-                            </span>
-                            <button
-                              className="pinned-edit"
-                              type="button"
-                              onClick={() => startEditPinned(request)}
-                            >
-                              Изменить
-                            </button>
-                          </div>
+                        {request.adminLink && (
+                          <a
+                            className="admin-link-button"
+                            href={request.adminLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Открыть ссылку
+                          </a>
                         )}
 
-                        <div className="pinned-form">
-                          <input
-                            type="text"
-                            placeholder="Закрепленная ссылка от администратора"
-                            value={pinnedInputs[request.id] || ''}
-                            onChange={(event) =>
-                              setPinnedInputs((prev) => ({ ...prev, [request.id]: event.target.value }))
-                            }
-                          />
-                          <button
-                            className="primary-button"
-                            type="button"
-                            onClick={() => handleSavePinned(request.id)}
-                          >
-                            Сохранить ссылку
-                          </button>
-                        </div>
+                        {String(currentUserId) === String(request.creatorId) ? (
+                          <div className="pinned-form">
+                            <input
+                              type="text"
+                              placeholder="Ссылка для участников"
+                              value={adminLinkInputs[request.id] || ''}
+                              onChange={(event) =>
+                                setAdminLinkInputs((prev) => ({
+                                  ...prev,
+                                  [request.id]: event.target.value,
+                                }))
+                              }
+                            />
+                            <button
+                              className="primary-button"
+                              type="button"
+                              onClick={() => handleSaveAdminLink(request.id)}
+                            >
+                              Прикрепить/Изменить ссылку
+                            </button>
+                          </div>
+                        ) : null}
 
                         <div className="comments-list">
-                          {request.comments?.map((c, i) => (
-                            <div className="comment-item" key={i}>
-                              <b>{c.author}:</b> {c.text}
+                          {request.comments?.map((c) => (
+                            <div className="comment-item" key={c.id}>
+                              <div className="comment-text">
+                                <span className="comment-author">{c.author}:</span> {c.text}
+                              </div>
+                              <div className="reaction-panel">
+                                {REACTION_EMOJIS.map((emoji) => {
+                                  const count = getReactionCount(c, emoji)
+                                  return (
+                                    <button
+                                      className="reaction-button"
+                                      type="button"
+                                      key={emoji}
+                                      onClick={() => handleReaction(request.id, c.id, emoji)}
+                                    >
+                                      {emoji}
+                                      {count > 0 ? ` ${count}` : ''}
+                                    </button>
+                                  )
+                                })}
+                              </div>
                             </div>
                           ))}
                         </div>
 
                         <div className="comment-form">
+                          <div className="quick-emojis">
+                            {QUICK_EMOJIS.map((emoji) => (
+                              <button
+                                className="quick-emoji"
+                                type="button"
+                                key={emoji}
+                                onClick={() => appendEmoji(request.id, emoji)}
+                              >
+                                {emoji}
+                              </button>
+                            ))}
+                          </div>
                           <input
                             type="text"
                             placeholder="Комментарий"
