@@ -337,6 +337,34 @@ h1 {
   color: #ffffff;
 }
 
+.comment-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.delete-button {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  border: 1px solid #4b5563;
+  border-radius: 8px;
+  background: #1f2937;
+  color: #ffffff;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.2s ease, transform 0.1s ease;
+}
+
+.delete-button:hover {
+  background: #7f1d1d;
+}
+
+.delete-button:active {
+  transform: translateY(1px);
+}
+
 .comment-author {
   font-size: 14px;
   font-weight: 700;
@@ -398,6 +426,38 @@ h1 {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.comment-input-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.comment-input-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.emoji-toggle {
+  flex-shrink: 0;
+  width: 48px;
+  border: 1px solid #4b5563;
+  border-radius: 10px;
+  background: #1f2937;
+  color: #ffffff;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.2s ease, transform 0.1s ease;
+}
+
+.emoji-toggle:hover {
+  background: #374151;
+}
+
+.emoji-toggle:active {
+  transform: translateY(1px);
 }
 
 .comment-form input {

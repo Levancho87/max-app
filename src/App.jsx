@@ -4,7 +4,7 @@ import './App.css'
 
 const API_URL = 'https://max-app-backend-main.layero.app/api/requests'
 
-const REACTION_EMOJIS = ['👍', '❤️', '😂', '🔥', '😮', '😢']
+const REACTION_EMOJIS = ['👍', '❤️', '😂']
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '🔥', '😮', '😢', '😡', '🎉']
 
 const getReactionCount = (comment, emoji) => {
@@ -24,6 +24,7 @@ function App() {
   const [adminLinkInputs, setAdminLinkInputs] = useState({})
   const [commentText, setCommentText] = useState({})
   const [openComments, setOpenComments] = useState({})
+  const [emojiPanels, setEmojiPanels] = useState({})
   const [readCounts, setReadCounts] = useState({})
 
   const fetchRequests = async () => {
@@ -135,6 +136,44 @@ function App() {
     }
   }
 
+  const handleDeleteAdminLink = async (id) => {
+    try {
+      const response = await fetch(`${API_URL}/${id}/admin-link`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: currentUserId }),
+      })
+      if (response.status === 403) {
+        alert('Только автор запроса может удалить ссылку!')
+        return
+      }
+      await fetchRequests()
+    } catch (error) {
+      console.error('Failed to delete admin link', error)
+    }
+  }
+
+  const handleDeleteComment = async (requestId, commentId) => {
+    try {
+      const response = await fetch(`${API_URL}/${requestId}/comments/${commentId}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: currentUserId }),
+      })
+      if (response.status === 403) {
+        alert('Только автор запроса может удалить комментарий!')
+        return
+      }
+      await fetchRequests()
+    } catch (error) {
+      console.error('Failed to delete comment', error)
+    }
+  }
+
+  const toggleEmojiPanel = (id) => {
+    setEmojiPanels((prev) => ({ ...prev, [id]: !prev[id] }))
+  }
+
   const handleSubmit = async (event) => {
     event.preventDefault()
     try {
@@ -186,7 +225,9 @@ function App() {
               <p className="description">Пока нет запросов</p>
             ) : (
               <ul className="request-list">
-                {requests.map((request) => (
+                {requests.map((request) => {
+                  const isCreator = String(currentUserId) === String(request.creatorId)
+                  return (
                   <li className="request-card" key={request.id}>
                     <div className="request-main">
                       {request.imageUrl && (
@@ -243,17 +284,31 @@ function App() {
                     {openComments[request.id] && (
                       <div className="comments-block">
                         {request.adminLink && (
-                          <a
-                            className="admin-link-button"
-                            href={request.adminLink}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            Открыть ссылку
-                          </a>
+                          <div className="pinned-comment">
+                            <span>
+                              <b>📌 Спецпредложение от партнера:</b>{' '}
+                              <a
+                                className="admin-link-button"
+                                href={request.adminLink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                Открыть ссылку
+                              </a>
+                            </span>
+                            {isCreator && (
+                              <button
+                                className="delete-button"
+                                type="button"
+                                onClick={() => handleDeleteAdminLink(request.id)}
+                              >
+                                🗑️
+                              </button>
+                            )}
+                          </div>
                         )}
 
-                        {String(currentUserId) === String(request.creatorId) ? (
+                        {isCreator && (
                           <div className="pinned-form">
                             <input
                               type="text"
@@ -271,16 +326,27 @@ function App() {
                               type="button"
                               onClick={() => handleSaveAdminLink(request.id)}
                             >
-                              Прикрепить/Изменить ссылку
+                              Добавить
                             </button>
                           </div>
-                        ) : null}
+                        )}
 
                         <div className="comments-list">
                           {request.comments?.map((c) => (
                             <div className="comment-item" key={c.id}>
-                              <div className="comment-text">
-                                <span className="comment-author">{c.author}:</span> {c.text}
+                              <div className="comment-row">
+                                <div className="comment-text">
+                                  <span className="comment-author">{c.author}:</span> {c.text}
+                                </div>
+                                {isCreator && (
+                                  <button
+                                    className="delete-button"
+                                    type="button"
+                                    onClick={() => handleDeleteComment(request.id, c.id)}
+                                  >
+                                    🗑️
+                                  </button>
+                                )}
                               </div>
                               <div className="reaction-panel">
                                 {REACTION_EMOJIS.map((emoji) => {
@@ -303,26 +369,37 @@ function App() {
                         </div>
 
                         <div className="comment-form">
-                          <div className="quick-emojis">
-                            {QUICK_EMOJIS.map((emoji) => (
-                              <button
-                                className="quick-emoji"
-                                type="button"
-                                key={emoji}
-                                onClick={() => appendEmoji(request.id, emoji)}
-                              >
-                                {emoji}
-                              </button>
-                            ))}
+                          {emojiPanels[request.id] && (
+                            <div className="quick-emojis">
+                              {QUICK_EMOJIS.map((emoji) => (
+                                <button
+                                  className="quick-emoji"
+                                  type="button"
+                                  key={emoji}
+                                  onClick={() => appendEmoji(request.id, emoji)}
+                                >
+                                  {emoji}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          <div className="comment-input-row">
+                            <input
+                              type="text"
+                              placeholder="Комментарий"
+                              value={commentText[request.id] || ''}
+                              onChange={(event) =>
+                                setCommentText((prev) => ({ ...prev, [request.id]: event.target.value }))
+                              }
+                            />
+                            <button
+                              className="emoji-toggle"
+                              type="button"
+                              onClick={() => toggleEmojiPanel(request.id)}
+                            >
+                              😊
+                            </button>
                           </div>
-                          <input
-                            type="text"
-                            placeholder="Комментарий"
-                            value={commentText[request.id] || ''}
-                            onChange={(event) =>
-                              setCommentText((prev) => ({ ...prev, [request.id]: event.target.value }))
-                            }
-                          />
                           <button
                             className="primary-button"
                             type="button"
@@ -334,7 +411,8 @@ function App() {
                       </div>
                     )}
                   </li>
-                ))}
+                  )
+                })}
               </ul>
             )}
           </>

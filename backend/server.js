@@ -166,11 +166,52 @@ app.post('/api/requests/:id/admin-link', (req, res) => {
   }
 
   const { link, userId } = req.body || {};
-  if (String(userId) !== String(request.creatorId)) {
-    return res.status(403).json({ error: 'Недостаточно прав' });
+  if (userId === undefined || String(userId) !== String(request.creatorId)) {
+    return res.status(403).json({ error: 'Доступ запрещен' });
   }
 
   request.adminLink = link ? link : null;
+  res.json(request);
+});
+
+// API для удаления ссылки администратора
+app.delete('/api/requests/:id/admin-link', (req, res) => {
+  const id = Number(req.params.id);
+  const request = requests.find(r => r.id === id);
+  if (!request) {
+    return res.status(404).json({ error: 'Заявка не найдена' });
+  }
+
+  const { userId } = req.body || {};
+  if (userId === undefined || String(userId) !== String(request.creatorId)) {
+    return res.status(403).json({ error: 'Доступ запрещен' });
+  }
+
+  request.adminLink = null;
+  res.json(request);
+});
+
+// API для удаления комментария
+app.delete('/api/requests/:id/comments/:commentId', (req, res) => {
+  const id = Number(req.params.id);
+  const request = requests.find(r => r.id === id);
+  if (!request) {
+    return res.status(404).json({ error: 'Заявка не найдена' });
+  }
+
+  const { userId } = req.body || {};
+  if (userId === undefined || String(userId) !== String(request.creatorId)) {
+    return res.status(403).json({ error: 'Доступ запрещен' });
+  }
+
+  const index = request.comments.findIndex(
+    (c) => String(c.id) === String(req.params.commentId),
+  );
+  if (index === -1) {
+    return res.status(404).json({ error: 'Комментарий не найден' });
+  }
+
+  request.comments.splice(index, 1);
   res.json(request);
 });
 
