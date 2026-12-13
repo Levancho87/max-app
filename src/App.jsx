@@ -2,91 +2,73 @@ import { useEffect, useState } from 'react'
 import imageCompression from 'browser-image-compression'
 import './App.css'
 
-const API_URL = 'https://max-app-backend-main.layero.app/api/requests'
-
-const REACTION_EMOJIS = ['👍', '❤️', '😂']
-const QUICK_EMOJIS = ['👍', '❤️', '😂', '🔥', '😮', '😢', '😡', '🎉']
-
-const getReactionCount = (comment, emoji) => {
-  const reaction = comment?.reactions?.[emoji]
-  if (typeof reaction === 'number') return reaction
-  return reaction?.count || 0
-}
+const API_BASE = 'https://max-app-backend-main.layero.app'
+const API_URL = `${API_BASE}/api/requests`
 
 function App() {
   const [requests, setRequests] = useState([])
   const [screen, setScreen] = useState('home')
   const [userName, setUserName] = useState('Гость')
   const [currentUserId, setCurrentUserId] = useState('guest')
-  const [name, setName] = useState('')
-  const [price, setPrice] = useState('')
-  const [image, setImage] = useState(null)
-  const [adminLinkInputs, setAdminLinkInputs] = useState({})
-  const [commentText, setCommentText] = useState({})
+  const [newTitle, setNewTitle] = useState('')
+  const [newPrice, setNewPrice] = useState('')
+  const [newImage, setNewImage] = useState(null)
   const [openComments, setOpenComments] = useState({})
-  const [emojiPanels, setEmojiPanels] = useState({})
-  const [readCounts, setReadCounts] = useState({})
+  const [commentText, setCommentText] = useState({})
+  const [adminLinkInputs, setAdminLinkInputs] = useState({})
 
   const fetchRequests = async () => {
     try {
       const response = await fetch(API_URL)
+      if (!response.ok) return
       const data = await response.json()
       setRequests(Array.isArray(data) ? data : [])
     } catch (error) {
-      console.error('Failed to load requests', error)
+      console.error('Не удалось загрузить запросы', error)
     }
   }
 
   useEffect(() => {
-    window.WebApp?.ready()
+    window.WebApp?.ready?.()
+
     const user = window.WebApp?.initDataUnsafe?.user
-    console.log('MAX User:', user)
-    const firstName = user?.first_name || 'Гость'
-    setUserName(firstName)
-    setCurrentUserId(user?.id ?? 'guest')
+    if (user) {
+      setUserName(user.first_name || 'Гость')
+      setCurrentUserId(user.id ?? 'guest')
+    }
+
     fetchRequests()
+    const intervalId = setInterval(fetchRequests, 5000)
+    return () => clearInterval(intervalId)
   }, [])
 
-  useEffect(() => {
-    const counts = {}
-    requests.forEach((request) => {
-      counts[request.id] = Number(localStorage.getItem('read_' + request.id) || 0)
-    })
-    setReadCounts(counts)
-  }, [requests])
-
   const handleVote = async (id, type) => {
-    const userId = window.WebApp?.initDataUnsafe?.user?.id || 'guest'
     try {
       const response = await fetch(`${API_URL}/${id}/vote`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type, userId }),
+        body: JSON.stringify({ type, userId: currentUserId }),
       })
+
       if (response.status === 400) {
         alert('Вы уже голосовали!')
         return
       }
+
       await fetchRequests()
     } catch (error) {
-      console.error('Failed to vote', error)
+      console.error('Не удалось проголосовать', error)
     }
   }
 
   const toggleComments = (id) => {
-    const willOpen = !openComments[id]
-    if (willOpen) {
-      const request = requests.find((r) => r.id === id)
-      const count = request?.comments?.length || 0
-      localStorage.setItem('read_' + id, String(count))
-      setReadCounts((prev) => ({ ...prev, [id]: count }))
-    }
-    setOpenComments((prev) => ({ ...prev, [id]: willOpen }))
+    setOpenComments((prev) => ({ ...prev, [id]: !prev[id] }))
   }
 
-  const handleComment = async (id) => {
+  const handleAddComment = async (id) => {
     const text = (commentText[id] || '').trim()
     if (!text) return
+
     try {
       await fetch(`${API_URL}/${id}/comments`, {
         method: 'POST',
@@ -96,60 +78,7 @@ function App() {
       setCommentText((prev) => ({ ...prev, [id]: '' }))
       await fetchRequests()
     } catch (error) {
-      console.error('Failed to add comment', error)
-    }
-  }
-
-  const handleReaction = async (requestId, commentId, emoji) => {
-    try {
-      await fetch(`${API_URL}/${requestId}/comments/${commentId}/reaction`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ emoji, userId: currentUserId }),
-      })
-      await fetchRequests()
-    } catch (error) {
-      console.error('Failed to add reaction', error)
-    }
-  }
-
-  const appendEmoji = (id, emoji) => {
-    setCommentText((prev) => ({ ...prev, [id]: (prev[id] || '') + emoji }))
-  }
-
-  const handleSaveAdminLink = async (id) => {
-    const link = (adminLinkInputs[id] || '').trim()
-    try {
-      const response = await fetch(`${API_URL}/${id}/admin-link`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ link: link || null, userId: currentUserId }),
-      })
-      if (response.status === 403) {
-        alert('Только автор запроса может изменить ссылку!')
-        return
-      }
-      setAdminLinkInputs((prev) => ({ ...prev, [id]: '' }))
-      await fetchRequests()
-    } catch (error) {
-      console.error('Failed to update admin link', error)
-    }
-  }
-
-  const handleDeleteAdminLink = async (id) => {
-    try {
-      const response = await fetch(`${API_URL}/${id}/admin-link`, {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: currentUserId }),
-      })
-      if (response.status === 403) {
-        alert('Только автор запроса может удалить ссылку!')
-        return
-      }
-      await fetchRequests()
-    } catch (error) {
-      console.error('Failed to delete admin link', error)
+      console.error('Не удалось добавить комментарий', error)
     }
   }
 
@@ -160,31 +89,71 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId: currentUserId }),
       })
+
       if (response.status === 403) {
-        alert('Только автор запроса может удалить комментарий!')
+        alert('Только автор запроса может удалить комментарий')
         return
       }
+
       await fetchRequests()
     } catch (error) {
-      console.error('Failed to delete comment', error)
+      console.error('Не удалось удалить комментарий', error)
     }
   }
 
-  const toggleEmojiPanel = (id) => {
-    setEmojiPanels((prev) => ({ ...prev, [id]: !prev[id] }))
+  const handleSaveAdminLink = async (id) => {
+    const link = (adminLinkInputs[id] || '').trim()
+
+    try {
+      const response = await fetch(`${API_URL}/${id}/admin-link`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ link, userId: currentUserId }),
+      })
+
+      if (response.status === 403) {
+        alert('Только автор запроса может изменить ссылку')
+        return
+      }
+
+      setAdminLinkInputs((prev) => ({ ...prev, [id]: '' }))
+      await fetchRequests()
+    } catch (error) {
+      console.error('Не удалось сохранить ссылку', error)
+    }
+  }
+
+  const handleDeleteAdminLink = async (id) => {
+    try {
+      const response = await fetch(`${API_URL}/${id}/admin-link`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: currentUserId }),
+      })
+
+      if (response.status === 403) {
+        alert('Только автор запроса может удалить ссылку')
+        return
+      }
+
+      await fetchRequests()
+    } catch (error) {
+      console.error('Не удалось удалить ссылку', error)
+    }
   }
 
   const handleSubmit = async (event) => {
     event.preventDefault()
+    if (!newTitle.trim()) return
+
     try {
       const formData = new FormData()
-      formData.append('title', name)
-      formData.append('price', price)
-      formData.append('pinnedComment', 'null')
-      formData.append('creatorId', String(window.WebApp?.initDataUnsafe?.user?.id ?? 'guest'))
+      formData.append('title', newTitle.trim())
+      formData.append('price', newPrice.trim())
+      formData.append('creatorId', String(currentUserId))
 
-      if (image) {
-        const compressed = await imageCompression(image, {
+      if (newImage) {
+        const compressed = await imageCompression(newImage, {
           maxSizeMB: 0.2,
           maxWidthOrHeight: 800,
         })
@@ -195,24 +164,28 @@ function App() {
         method: 'POST',
         body: formData,
       })
-      await fetchRequests()
-      setName('')
-      setPrice('')
-      setImage(null)
+
+      setNewTitle('')
+      setNewPrice('')
+      setNewImage(null)
       setScreen('home')
+      await fetchRequests()
     } catch (error) {
-      console.error('Failed to create request', error)
+      console.error('Не удалось создать запрос', error)
     }
   }
 
   return (
     <main className="app">
-      <div className="card">
+      <div className="container">
+        <header className="header">
+          <p className="eyebrow">Мини-приложение</p>
+          <h1>Совет друзей</h1>
+          <p className="greeting">Привет, {userName}!</p>
+        </header>
+
         {screen === 'home' ? (
           <>
-            <p className="eyebrow">Мини-приложение</p>
-            <h1>Совет друзей</h1>
-            <p className="description">Привет, {userName}!</p>
             <button
               className="primary-button"
               type="button"
@@ -222,245 +195,207 @@ function App() {
             </button>
 
             {requests.length === 0 ? (
-              <p className="description">Пока нет запросов</p>
+              <p className="empty-state">Пока нет запросов</p>
             ) : (
               <ul className="request-list">
                 {requests.map((request) => {
                   const isCreator = String(currentUserId) === String(request.creatorId)
+                  const comments = request.comments || []
+
                   return (
-                  <li className="request-card" key={request.id}>
-                    <div className="request-main">
-                      {request.imageUrl && (
-                        <img
-                          className="request-image"
-                          src={`https://max-app-backend-main.layero.app/uploads/${request.imageUrl}`}
-                          alt={request.title}
-                        />
-                      )}
-                      <div className="request-info">
-                        <span className="request-title">{request.title}</span>
-                        <span className="request-price">{request.price} руб.</span>
-                      </div>
-                    </div>
-
-                    <div className="vote-row">
-                      <button
-                        className="vote-button vote-approve"
-                        type="button"
-                        onClick={() => handleVote(request.id, 'approve')}
-                      >
-                        👍 {request.approve_votes}
-                      </button>
-                      <button
-                        className="vote-button vote-reject"
-                        type="button"
-                        onClick={() => handleVote(request.id, 'reject')}
-                      >
-                        👎 {request.reject_votes}
-                      </button>
-                    </div>
-
-                    <div className="comments-toggle-wrap">
-                      {Math.max(
-                        0,
-                        (request.comments?.length || 0) - (readCounts[request.id] || 0),
-                      ) > 0 && (
-                        <span className="unread-badge">
-                          {Math.max(
-                            0,
-                            (request.comments?.length || 0) - (readCounts[request.id] || 0),
+                    <li className="request-card" key={request.id}>
+                      <div className="request-main">
+                        {request.imageUrl && (
+                          <img
+                            className="request-image"
+                            src={`${API_BASE}/uploads/${request.imageUrl}`}
+                            alt={request.title}
+                          />
+                        )}
+                        <div className="request-info">
+                          <span className="request-title">{request.title}</span>
+                          {request.price !== '' && request.price !== null && (
+                            <span className="request-price">{request.price} руб.</span>
                           )}
-                        </span>
-                      )}
+                        </div>
+                      </div>
+
+                      <div className="vote-row">
+                        <button
+                          className="vote-button vote-approve"
+                          type="button"
+                          onClick={() => handleVote(request.id, 'approve')}
+                        >
+                          👍 {request.approve_votes}
+                        </button>
+                        <button
+                          className="vote-button vote-reject"
+                          type="button"
+                          onClick={() => handleVote(request.id, 'reject')}
+                        >
+                          👎 {request.reject_votes}
+                        </button>
+                      </div>
+
                       <button
-                        className="secondary-button comments-toggle"
+                        className="secondary-button"
                         type="button"
                         onClick={() => toggleComments(request.id)}
                       >
-                        💬 Комментарии ({request.comments?.length || 0})
+                        Комментарии ({comments.length})
                       </button>
-                    </div>
 
-                    {openComments[request.id] && (
-                      <div className="comments-block">
-                        {request.adminLink && (
-                          <div className="pinned-comment">
-                            <span>
-                              <b>📌 Спецпредложение от партнера:</b>{' '}
+                      {openComments[request.id] && (
+                        <div className="comments-block">
+                          {request.adminLink && (
+                            <div className="admin-link-box">
                               <a
-                                className="admin-link-button"
+                                className="admin-link"
                                 href={request.adminLink}
                                 target="_blank"
                                 rel="noopener noreferrer"
                               >
-                                Открыть ссылку
+                                {request.adminLink}
                               </a>
-                            </span>
-                            {isCreator && (
+                              {isCreator && (
+                                <button
+                                  className="delete-button"
+                                  type="button"
+                                  onClick={() => handleDeleteAdminLink(request.id)}
+                                >
+                                  Удалить
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          {isCreator && (
+                            <div className="admin-link-form">
+                              <input
+                                type="text"
+                                placeholder="Ссылка для участников"
+                                value={adminLinkInputs[request.id] || ''}
+                                onChange={(event) =>
+                                  setAdminLinkInputs((prev) => ({
+                                    ...prev,
+                                    [request.id]: event.target.value,
+                                  }))
+                                }
+                              />
                               <button
-                                className="delete-button"
+                                className="primary-button"
                                 type="button"
-                                onClick={() => handleDeleteAdminLink(request.id)}
+                                onClick={() => handleSaveAdminLink(request.id)}
                               >
-                                🗑️
+                                {request.adminLink ? 'Обновить ссылку' : 'Добавить ссылку'}
                               </button>
+                            </div>
+                          )}
+
+                          <div className="comments-list">
+                            {comments.length === 0 ? (
+                              <p className="empty-comments">Комментариев пока нет</p>
+                            ) : (
+                              comments.map((comment) => (
+                                <div className="comment-item" key={comment.id}>
+                                  <div className="comment-body">
+                                    <span className="comment-author">
+                                      {comment.author || 'Гость'}
+                                    </span>
+                                    <p className="comment-text">{comment.text}</p>
+                                  </div>
+                                  {isCreator && (
+                                    <button
+                                      className="delete-button"
+                                      type="button"
+                                      onClick={() =>
+                                        handleDeleteComment(request.id, comment.id)
+                                      }
+                                    >
+                                      Удалить
+                                    </button>
+                                  )}
+                                </div>
+                              ))
                             )}
                           </div>
-                        )}
 
-                        {isCreator && (
-                          <div className="pinned-form">
+                          <div className="comment-form">
                             <input
                               type="text"
-                              placeholder="Ссылка для участников"
-                              value={adminLinkInputs[request.id] || ''}
+                              placeholder="Ваш комментарий"
+                              value={commentText[request.id] || ''}
                               onChange={(event) =>
-                                setAdminLinkInputs((prev) => ({
+                                setCommentText((prev) => ({
                                   ...prev,
                                   [request.id]: event.target.value,
                                 }))
                               }
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                  handleAddComment(request.id)
+                                }
+                              }}
                             />
                             <button
                               className="primary-button"
                               type="button"
-                              onClick={() => handleSaveAdminLink(request.id)}
+                              onClick={() => handleAddComment(request.id)}
                             >
-                              Добавить
+                              Отправить
                             </button>
                           </div>
-                        )}
-
-                        <div className="comments-list">
-                          {request.comments?.map((c) => (
-                            <div className="comment-item" key={c.id}>
-                              <div className="comment-row">
-                                <div className="comment-text">
-                                  <span className="comment-author">{c.author}:</span> {c.text}
-                                </div>
-                                {isCreator && (
-                                  <button
-                                    className="delete-button"
-                                    type="button"
-                                    onClick={() => handleDeleteComment(request.id, c.id)}
-                                  >
-                                    🗑️
-                                  </button>
-                                )}
-                              </div>
-                              <div className="reaction-panel">
-                                {REACTION_EMOJIS.map((emoji) => {
-                                  const count = getReactionCount(c, emoji)
-                                  return (
-                                    <button
-                                      className="reaction-button"
-                                      type="button"
-                                      key={emoji}
-                                      onClick={() => handleReaction(request.id, c.id, emoji)}
-                                    >
-                                      {emoji}
-                                      {count > 0 ? ` ${count}` : ''}
-                                    </button>
-                                  )
-                                })}
-                              </div>
-                            </div>
-                          ))}
                         </div>
-
-                        <div className="comment-form">
-                          {emojiPanels[request.id] && (
-                            <div className="quick-emojis">
-                              {QUICK_EMOJIS.map((emoji) => (
-                                <button
-                                  className="quick-emoji"
-                                  type="button"
-                                  key={emoji}
-                                  onClick={() => appendEmoji(request.id, emoji)}
-                                >
-                                  {emoji}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                          <div className="comment-input-row">
-                            <input
-                              type="text"
-                              placeholder="Комментарий"
-                              value={commentText[request.id] || ''}
-                              onChange={(event) =>
-                                setCommentText((prev) => ({ ...prev, [request.id]: event.target.value }))
-                              }
-                            />
-                            <button
-                              className="emoji-toggle"
-                              type="button"
-                              onClick={() => toggleEmojiPanel(request.id)}
-                            >
-                              😊
-                            </button>
-                          </div>
-                          <button
-                            className="primary-button"
-                            type="button"
-                            onClick={() => handleComment(request.id)}
-                          >
-                            Отправить
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </li>
+                      )}
+                    </li>
                   )
                 })}
               </ul>
             )}
           </>
         ) : (
-          <>
-            <p className="eyebrow">Новый запрос</p>
-            <h1>Создать запрос</h1>
-            <form className="form" onSubmit={handleSubmit}>
-              <label className="field">
-                <span>Название товара</span>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  required
-                />
-              </label>
-              <label className="field">
-                <span>Цена</span>
-                <input
-                  type="number"
-                  value={price}
-                  onChange={(event) => setPrice(event.target.value)}
-                  required
-                />
-              </label>
-              <label className="field">
-                <span>Картинка</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(event) => setImage(event.target.files?.[0] || null)}
-                />
-              </label>
-              <div className="actions">
-                <button className="primary-button" type="submit">
-                  Отправить
-                </button>
-                <button
-                  className="secondary-button"
-                  type="button"
-                  onClick={() => setScreen('home')}
-                >
-                  Назад
-                </button>
-              </div>
-            </form>
-          </>
+          <form className="form" onSubmit={handleSubmit}>
+            <label className="field">
+              <span>Название</span>
+              <input
+                type="text"
+                value={newTitle}
+                onChange={(event) => setNewTitle(event.target.value)}
+                required
+              />
+            </label>
+
+            <label className="field">
+              <span>Цена</span>
+              <input
+                type="number"
+                value={newPrice}
+                onChange={(event) => setNewPrice(event.target.value)}
+              />
+            </label>
+
+            <label className="field">
+              <span>Картинка</span>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(event) => setNewImage(event.target.files?.[0] || null)}
+              />
+            </label>
+
+            <div className="actions">
+              <button className="primary-button" type="submit">
+                Отправить
+              </button>
+              <button
+                className="secondary-button"
+                type="button"
+                onClick={() => setScreen('home')}
+              >
+                Назад
+              </button>
+            </div>
+          </form>
         )}
       </div>
     </main>
