@@ -13,6 +13,7 @@ function App() {
   const [image, setImage] = useState(null)
   const [pinnedComment, setPinnedComment] = useState('')
   const [commentText, setCommentText] = useState({})
+  const [openComments, setOpenComments] = useState({})
 
   const fetchRequests = async () => {
     try {
@@ -32,16 +33,25 @@ function App() {
   }, [])
 
   const handleVote = async (id, type) => {
+    const userId = window.WebApp?.initDataUnsafe?.user?.id || 'guest'
     try {
-      await fetch(`${API_URL}/${id}/vote`, {
+      const response = await fetch(`${API_URL}/${id}/vote`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type }),
+        body: JSON.stringify({ type, userId }),
       })
+      if (response.status === 400) {
+        alert('Вы уже голосовали!')
+        return
+      }
       await fetchRequests()
     } catch (error) {
       console.error('Failed to vote', error)
     }
+  }
+
+  const toggleComments = (id) => {
+    setOpenComments((prev) => ({ ...prev, [id]: !prev[id] }))
   }
 
   const handleComment = async (id) => {
@@ -113,65 +123,80 @@ function App() {
               <ul className="request-list">
                 {requests.map((request) => (
                   <li className="request-card" key={request.id}>
-                    {request.imageUrl && (
-                      <img
-                        className="request-image"
-                        src={`https://max-app-backend-main.layero.app/uploads/${request.imageUrl}`}
-                        alt={request.title}
-                      />
-                    )}
-                    <div className="request-info">
-                      <span className="request-title">{request.title}</span>
-                      <span className="request-price">
-                        {request.price} руб. · Одобряют: {request.approve_votes} | Против: {request.reject_votes}
-                      </span>
+                    <div className="request-main">
+                      {request.imageUrl && (
+                        <img
+                          className="request-image"
+                          src={`https://max-app-backend-main.layero.app/uploads/${request.imageUrl}`}
+                          alt={request.title}
+                        />
+                      )}
+                      <div className="request-info">
+                        <span className="request-title">{request.title}</span>
+                        <span className="request-price">{request.price} руб.</span>
+                      </div>
                     </div>
-                    <div className="request-actions">
+
+                    <div className="vote-row">
                       <button
-                        className="secondary-button"
+                        className="vote-button vote-approve"
                         type="button"
                         onClick={() => handleVote(request.id, 'approve')}
                       >
-                        👍 Одобряю
+                        👍 {request.approve_votes}
                       </button>
                       <button
-                        className="secondary-button"
+                        className="vote-button vote-reject"
                         type="button"
                         onClick={() => handleVote(request.id, 'reject')}
                       >
-                        👎 Трата
+                        👎 {request.reject_votes}
                       </button>
                     </div>
 
-                    {request.pinnedComment && (
-                      <div style={{background: '#fff9c4', padding: '10px', borderRadius: '8px', marginTop: '10px'}}>
-                        📌 <b>От администратора:</b> {request.pinnedComment}
+                    <button
+                      className="secondary-button comments-toggle"
+                      type="button"
+                      onClick={() => toggleComments(request.id)}
+                    >
+                      💬 Комментарии
+                    </button>
+
+                    {openComments[request.id] && (
+                      <div className="comments-block">
+                        {request.pinnedComment && (
+                          <div className="pinned-comment">
+                            📌 <b>От администратора:</b> {request.pinnedComment}
+                          </div>
+                        )}
+
+                        <div className="comments-list">
+                          {request.comments?.map((c, i) => (
+                            <div className="comment-item" key={i}>
+                              <b>{c.author}:</b> {c.text}
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="comment-form">
+                          <input
+                            type="text"
+                            placeholder="Комментарий"
+                            value={commentText[request.id] || ''}
+                            onChange={(event) =>
+                              setCommentText((prev) => ({ ...prev, [request.id]: event.target.value }))
+                            }
+                          />
+                          <button
+                            className="primary-button"
+                            type="button"
+                            onClick={() => handleComment(request.id)}
+                          >
+                            Отправить
+                          </button>
+                        </div>
                       </div>
                     )}
-
-                    {request.comments?.map((c, i) => (
-                      <div key={i} style={{marginTop: '5px'}}>
-                        <b>{c.author}:</b> {c.text}
-                      </div>
-                    ))}
-
-                    <div className="request-actions" style={{marginTop: '10px'}}>
-                      <input
-                        type="text"
-                        placeholder="Комментарий"
-                        value={commentText[request.id] || ''}
-                        onChange={(event) =>
-                          setCommentText((prev) => ({ ...prev, [request.id]: event.target.value }))
-                        }
-                      />
-                      <button
-                        className="secondary-button"
-                        type="button"
-                        onClick={() => handleComment(request.id)}
-                      >
-                        Отправить
-                      </button>
-                    </div>
                   </li>
                 ))}
               </ul>

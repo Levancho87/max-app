@@ -2,8 +2,8 @@
   font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
   line-height: 1.5;
   font-weight: 400;
-  color: #1f2937;
-  background-color: #f6f7fb;
+  color: #ffffff;
+  background-color: #121212;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -18,8 +18,14 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
+  background-color: #121212;
+  color: #ffffff;
 }
 
 button {
   font: inherit;
+}
+
+input {
+  box-sizing: border-box;
 }

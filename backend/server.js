@@ -59,6 +59,7 @@ app.post('/api/requests', upload.single('image'), (req, res) => {
     reject_votes: 0,
     pinnedComment: pinnedComment || null,
     comments: [],
+    voters: [],
   };
   requests.push(newRequest);
   res.status(201).json(newRequest);
@@ -69,11 +70,17 @@ app.post('/api/requests/:id/vote', (req, res) => {
   const id = Number(req.params.id);
   const request = requests.find(r => r.id === id);
   if (request) {
-    const { type } = req.body || {};
+    const { type, userId } = req.body || {};
+    if (userId && request.voters.includes(userId)) {
+      return res.status(400).json({ error: 'Вы уже голосовали!' });
+    }
     if (type === 'approve') {
       request.approve_votes += 1;
     } else if (type === 'reject') {
       request.reject_votes += 1;
+    }
+    if (userId) {
+      request.voters.push(userId);
     }
     res.json(request);
   } else {
