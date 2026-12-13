@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import imageCompression from 'browser-image-compression'
 import './App.css'
 
 const API_URL = 'https://max-app-backend-main.layero.app/api/requests'
@@ -9,6 +10,7 @@ function App() {
   const [userName, setUserName] = useState('Гость')
   const [name, setName] = useState('')
   const [price, setPrice] = useState('')
+  const [image, setImage] = useState(null)
 
   const fetchRequests = async () => {
     try {
@@ -40,14 +42,26 @@ function App() {
   const handleSubmit = async (event) => {
     event.preventDefault()
     try {
+      const formData = new FormData()
+      formData.append('title', name)
+      formData.append('price', price)
+
+      if (image) {
+        const compressed = await imageCompression(image, {
+          maxSizeMB: 0.2,
+          maxWidthOrHeight: 800,
+        })
+        formData.append('image', compressed, compressed.name)
+      }
+
       await fetch(API_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: name, price }),
+        body: formData,
       })
       await fetchRequests()
       setName('')
       setPrice('')
+      setImage(null)
       setScreen('home')
     } catch (error) {
       console.error('Failed to create request', error)
@@ -76,6 +90,13 @@ function App() {
               <ul className="request-list">
                 {requests.map((request) => (
                   <li className="request-card" key={request.id}>
+                    {request.image && (
+                      <img
+                        className="request-image"
+                        src={`https://max-app-backend-main.layero.app/uploads/${request.image}`}
+                        alt={request.title}
+                      />
+                    )}
                     <div className="request-info">
                       <span className="request-title">{request.title}</span>
                       <span className="request-price">
@@ -117,6 +138,14 @@ function App() {
                   value={price}
                   onChange={(event) => setPrice(event.target.value)}
                   required
+                />
+              </label>
+              <label className="field">
+                <span>Картинка</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(event) => setImage(event.target.files?.[0] || null)}
                 />
               </label>
               <div className="actions">

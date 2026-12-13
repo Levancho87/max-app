@@ -1,22 +1,56 @@
 const express = require('express');
 const cors = require('cors');
+const multer = require('multer');
+const path = require('path');
+const fs = require('fs');
 
 const app = express();
 app.use(cors());
 app.use(express.json());
 
-// Временное хранилище запросов
+// Папка для загруженных картинок
+const uploadsDir = path.join(__dirname, 'uploads');
+if (!fs.existsSync(uploadsDir)) {
+  fs.mkdirSync(uploadsDir, { recursive: true });
+}
+
+// Отдаём загруженные файлы статикой
+app.use('/uploads', express.static(uploadsDir));
+
+// Настройка приёма файлов через multer
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, uploadsDir),
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname) || '.jpg';
+    cb(null, `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
+  },
+});
+
+const upload = multer({
+  storage,
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype.startsWith('image/')) {
+      cb(null, true);
+    } else {
+      cb(new Error('Можно загружать только изображения'));
+    }
+  },
+});
+
+// Храним заявки в памяти
 let requests = [];
 
-// API для получения всех запросов
+// API для получения списка заявок
 app.get('/api/requests', (req, res) => {
   res.json(requests);
 });
 
-// API для создания нового запроса
-app.post('/api/requests', (req, res) => {
+// API для создания заявки с картинкой
+app.post('/api/requests', upload.single('image'), (req, res) => {
   const { title, price } = req.body;
-  const newRequest = { id: Date.now(), title, price, votes: 0 };
+  const image = req.file ? req.file.filename : null;
+  const newRequest = { id: Date.now(), title, price, image, votes: 0 };
   requests.push(newRequest);
   res.status(201).json(newRequest);
 });
@@ -29,11 +63,11 @@ app.post('/api/requests/:id/vote', (req, res) => {
     request.votes += 1;
     res.json(request);
   } else {
-    res.status(404).json({ error: 'Запрос не найден' });
+    res.status(404).json({ error: 'Заявка не найдена' });
   }
 });
 
-// Запуск сервера на порту, который дает Layero
+// Запускаем сервер на порту, который выдаёт Layero
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`API server is running on port ${PORT}`);
