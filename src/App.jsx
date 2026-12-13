@@ -1,21 +1,7 @@
 import { useEffect, useState } from 'react'
 import './App.css'
 
-const STORAGE_KEY = 'requests'
-
-function readRequests() {
-  const stored = localStorage.getItem(STORAGE_KEY)
-  if (!stored) {
-    return []
-  }
-  try {
-    const parsed = JSON.parse(stored)
-    return Array.isArray(parsed) ? parsed : []
-  } catch (error) {
-    console.error('Failed to parse requests', error)
-    return []
-  }
-}
+const API_URL = 'https://max-app-backend-main.layero.app/api/requests'
 
 function App() {
   const [requests, setRequests] = useState([])
@@ -24,42 +10,48 @@ function App() {
   const [name, setName] = useState('')
   const [price, setPrice] = useState('')
 
+  const fetchRequests = async () => {
+    try {
+      const response = await fetch(API_URL)
+      const data = await response.json()
+      setRequests(Array.isArray(data) ? data : [])
+    } catch (error) {
+      console.error('Failed to load requests', error)
+    }
+  }
+
   useEffect(() => {
     window.WebApp?.ready()
-    const firstName = window.WebApp?.initDataUnsafe?.user?.first_name
-    setUserName(firstName || 'Гость')
-    setRequests(readRequests())
+    const firstName = window.WebApp?.initDataUnsafe?.user?.first_name || 'Гость'
+    setUserName(firstName)
+    fetchRequests()
   }, [])
 
-  const saveRequests = (updated) => {
-    setRequests(updated)
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
-  }
-
-  const handleVote = (id) => {
-    const updated = requests.map((request) =>
-      request.id === id
-        ? { ...request, votes: (request.votes || 0) + 1 }
-        : request,
-    )
-    saveRequests(updated)
-  }
-
-  const handleSubmit = (event) => {
-    event.preventDefault()
-    const newRequest = {
-      id:
-        typeof crypto !== 'undefined' && crypto.randomUUID
-          ? crypto.randomUUID()
-          : Date.now(),
-      title: name,
-      price,
-      votes: 0,
+  const handleVote = async (id) => {
+    console.log('Нажат голос для', id)
+    try {
+      await fetch(`${API_URL}/${id}/vote`, { method: 'POST' })
+      await fetchRequests()
+    } catch (error) {
+      console.error('Failed to vote', error)
     }
-    saveRequests([...requests, newRequest])
-    setName('')
-    setPrice('')
-    setScreen('home')
+  }
+
+  const handleSubmit = async (event) => {
+    event.preventDefault()
+    try {
+      await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: name, price }),
+      })
+      await fetchRequests()
+      setName('')
+      setPrice('')
+      setScreen('home')
+    } catch (error) {
+      console.error('Failed to create request', error)
+    }
   }
 
   return (
@@ -86,7 +78,9 @@ function App() {
                   <li className="request-card" key={request.id}>
                     <div className="request-info">
                       <span className="request-title">{request.title}</span>
-                      <span className="request-price">{request.price} руб.</span>
+                      <span className="request-price">
+                        {request.price} руб. · Голосов: {request.votes}
+                      </span>
                     </div>
                     <div className="request-actions">
                       <button
