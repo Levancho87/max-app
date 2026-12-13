@@ -4,19 +4,25 @@ import './App.css'
 const API_BASE = 'https://max-app-backend-main.layero.app'
 
 function App() {
-  const [userName, setUserName] = useState('Гость')
+  const [requests, setRequests] = useState([])
   const [screen, setScreen] = useState('home')
+  const [userName, setUserName] = useState('Гость')
   const [name, setName] = useState('')
   const [price, setPrice] = useState('')
-  const [requests, setRequests] = useState([])
+  const [loading, setLoading] = useState(false)
 
   const loadRequests = async () => {
     try {
+      setLoading(true)
       const res = await fetch(`${API_BASE}/api/requests`)
       const data = await res.json()
-      setRequests(data)
+      const list = Array.isArray(data) ? data : data?.requests ?? data?.data ?? []
+      setRequests(list)
     } catch (error) {
       console.error('Failed to load requests', error)
+      setRequests([])
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -24,27 +30,8 @@ function App() {
     window.WebApp?.ready()
     const firstName = window.WebApp?.initDataUnsafe?.user?.first_name
     setUserName(firstName || 'Гость')
-  }, [])
-
-  useEffect(() => {
     loadRequests()
   }, [])
-
-  const handleSubmit = async () => {
-    try {
-      await fetch(`${API_BASE}/api/requests`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: name, price }),
-      })
-      await loadRequests()
-      setName('')
-      setPrice('')
-      setScreen('home')
-    } catch (error) {
-      console.error('Failed to create request', error)
-    }
-  }
 
   const handleVote = async (id) => {
     try {
@@ -52,6 +39,23 @@ function App() {
       await loadRequests()
     } catch (error) {
       console.error('Failed to vote', error)
+    }
+  }
+
+  const handleSubmit = async (event) => {
+    event.preventDefault()
+    try {
+      await fetch(`${API_BASE}/api/requests`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: name, price }),
+      })
+      setName('')
+      setPrice('')
+      setScreen('home')
+      await loadRequests()
+    } catch (error) {
+      console.error('Failed to create request', error)
     }
   }
 
@@ -70,7 +74,12 @@ function App() {
             >
               Создать запрос
             </button>
-            {requests.length > 0 && (
+
+            {loading && requests.length === 0 ? (
+              <p className="description">Загрузка...</p>
+            ) : requests.length === 0 ? (
+              <p className="description">Пока нет запросов</p>
+            ) : (
               <ul className="request-list">
                 {requests.map((request) => (
                   <li className="request-card" key={request.id}>
@@ -84,18 +93,7 @@ function App() {
                         type="button"
                         onClick={() => handleVote(request.id)}
                       >
-                        Голосовать ({request.votes ?? 0})
-                      </button>
-                      <button
-                        className="secondary-button"
-                        type="button"
-                        onClick={() =>
-                          window.WebApp?.shareMaxContent({
-                            text: `Посмотри мой запрос: ${request.title} за ${request.price} руб.`,
-                          })
-                        }
-                      >
-                        Поделиться
+                        Голосовать
                       </button>
                     </div>
                   </li>
@@ -107,19 +105,14 @@ function App() {
           <>
             <p className="eyebrow">Новый запрос</p>
             <h1>Создать запрос</h1>
-            <form
-              className="form"
-              onSubmit={(event) => {
-                event.preventDefault()
-                handleSubmit()
-              }}
-            >
+            <form className="form" onSubmit={handleSubmit}>
               <label className="field">
                 <span>Название товара</span>
                 <input
                   type="text"
                   value={name}
                   onChange={(event) => setName(event.target.value)}
+                  required
                 />
               </label>
               <label className="field">
@@ -128,6 +121,7 @@ function App() {
                   type="number"
                   value={price}
                   onChange={(event) => setPrice(event.target.value)}
+                  required
                 />
               </label>
               <div className="actions">
