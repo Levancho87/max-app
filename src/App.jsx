@@ -11,6 +11,8 @@ function App() {
   const [name, setName] = useState('')
   const [price, setPrice] = useState('')
   const [image, setImage] = useState(null)
+  const [pinnedComment, setPinnedComment] = useState('')
+  const [commentText, setCommentText] = useState({})
 
   const fetchRequests = async () => {
     try {
@@ -29,13 +31,32 @@ function App() {
     fetchRequests()
   }, [])
 
-  const handleVote = async (id) => {
-    console.log('Нажат голос для', id)
+  const handleVote = async (id, type) => {
     try {
-      await fetch(`${API_URL}/${id}/vote`, { method: 'POST' })
+      await fetch(`${API_URL}/${id}/vote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type }),
+      })
       await fetchRequests()
     } catch (error) {
       console.error('Failed to vote', error)
+    }
+  }
+
+  const handleComment = async (id) => {
+    const text = (commentText[id] || '').trim()
+    if (!text) return
+    try {
+      await fetch(`${API_URL}/${id}/comments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, author: userName }),
+      })
+      setCommentText((prev) => ({ ...prev, [id]: '' }))
+      await fetchRequests()
+    } catch (error) {
+      console.error('Failed to add comment', error)
     }
   }
 
@@ -45,6 +66,7 @@ function App() {
       const formData = new FormData()
       formData.append('title', name)
       formData.append('price', price)
+      formData.append('pinnedComment', pinnedComment)
 
       if (image) {
         const compressed = await imageCompression(image, {
@@ -62,6 +84,7 @@ function App() {
       setName('')
       setPrice('')
       setImage(null)
+      setPinnedComment('')
       setScreen('home')
     } catch (error) {
       console.error('Failed to create request', error)
@@ -90,26 +113,63 @@ function App() {
               <ul className="request-list">
                 {requests.map((request) => (
                   <li className="request-card" key={request.id}>
-                    {request.image && (
+                    {request.imageUrl && (
                       <img
                         className="request-image"
-                        src={`https://max-app-backend-main.layero.app/uploads/${request.image}`}
+                        src={`https://max-app-backend-main.layero.app/uploads/${request.imageUrl}`}
                         alt={request.title}
                       />
                     )}
                     <div className="request-info">
                       <span className="request-title">{request.title}</span>
                       <span className="request-price">
-                        {request.price} руб. · Голосов: {request.votes}
+                        {request.price} руб. · Одобряют: {request.approve_votes} | Против: {request.reject_votes}
                       </span>
                     </div>
                     <div className="request-actions">
                       <button
                         className="secondary-button"
                         type="button"
-                        onClick={() => handleVote(request.id)}
+                        onClick={() => handleVote(request.id, 'approve')}
                       >
-                        Голосовать
+                        👍 Одобряю
+                      </button>
+                      <button
+                        className="secondary-button"
+                        type="button"
+                        onClick={() => handleVote(request.id, 'reject')}
+                      >
+                        👎 Трата
+                      </button>
+                    </div>
+
+                    {request.pinnedComment && (
+                      <div style={{background: '#fff9c4', padding: '10px', borderRadius: '8px', marginTop: '10px'}}>
+                        📌 <b>От администратора:</b> {request.pinnedComment}
+                      </div>
+                    )}
+
+                    {request.comments?.map((c, i) => (
+                      <div key={i} style={{marginTop: '5px'}}>
+                        <b>{c.author}:</b> {c.text}
+                      </div>
+                    ))}
+
+                    <div className="request-actions" style={{marginTop: '10px'}}>
+                      <input
+                        type="text"
+                        placeholder="Комментарий"
+                        value={commentText[request.id] || ''}
+                        onChange={(event) =>
+                          setCommentText((prev) => ({ ...prev, [request.id]: event.target.value }))
+                        }
+                      />
+                      <button
+                        className="secondary-button"
+                        type="button"
+                        onClick={() => handleComment(request.id)}
+                      >
+                        Отправить
                       </button>
                     </div>
                   </li>
@@ -146,6 +206,14 @@ function App() {
                   type="file"
                   accept="image/*"
                   onChange={(event) => setImage(event.target.files?.[0] || null)}
+                />
+              </label>
+              <label className="field">
+                <span>Закрепленный комментарий / Ссылка</span>
+                <input
+                  type="text"
+                  value={pinnedComment}
+                  onChange={(event) => setPinnedComment(event.target.value)}
                 />
               </label>
               <div className="actions">

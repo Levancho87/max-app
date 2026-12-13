@@ -48,9 +48,18 @@ app.get('/api/requests', (req, res) => {
 
 // API для создания заявки с картинкой
 app.post('/api/requests', upload.single('image'), (req, res) => {
-  const { title, price } = req.body;
-  const image = req.file ? req.file.filename : null;
-  const newRequest = { id: Date.now(), title, price, image, votes: 0 };
+  const { title, price, pinnedComment } = req.body;
+  const imageUrl = req.file ? req.file.filename : null;
+  const newRequest = {
+    id: Date.now(),
+    title,
+    price,
+    imageUrl,
+    approve_votes: 0,
+    reject_votes: 0,
+    pinnedComment: pinnedComment || null,
+    comments: [],
+  };
   requests.push(newRequest);
   res.status(201).json(newRequest);
 });
@@ -60,8 +69,26 @@ app.post('/api/requests/:id/vote', (req, res) => {
   const id = Number(req.params.id);
   const request = requests.find(r => r.id === id);
   if (request) {
-    request.votes += 1;
+    const { type } = req.body || {};
+    if (type === 'approve') {
+      request.approve_votes += 1;
+    } else if (type === 'reject') {
+      request.reject_votes += 1;
+    }
     res.json(request);
+  } else {
+    res.status(404).json({ error: 'Заявка не найдена' });
+  }
+});
+
+// API для добавления комментария
+app.post('/api/requests/:id/comments', (req, res) => {
+  const id = Number(req.params.id);
+  const request = requests.find(r => r.id === id);
+  if (request) {
+    const { text, author } = req.body || {};
+    request.comments.push({ text, author });
+    res.status(201).json(request);
   } else {
     res.status(404).json({ error: 'Заявка не найдена' });
   }
