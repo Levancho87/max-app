@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import './App.css'
 
-const API_BASE = 'https://max-app-backend-main.layero.app'
+const STORAGE_KEY = 'requests'
 
 function App() {
   const [requests, setRequests] = useState([])
@@ -11,52 +11,51 @@ function App() {
   const [price, setPrice] = useState('')
   const [loading, setLoading] = useState(false)
 
-  const loadRequests = async () => {
-    try {
-      setLoading(true)
-      const res = await fetch(`${API_BASE}/api/requests`)
-      const data = await res.json()
-      const list = Array.isArray(data) ? data : data?.requests ?? data?.data ?? []
-      setRequests(list)
-    } catch (error) {
-      console.error('Failed to load requests', error)
-      setRequests([])
-    } finally {
-      setLoading(false)
-    }
-  }
-
   useEffect(() => {
     window.WebApp?.ready()
     const firstName = window.WebApp?.initDataUnsafe?.user?.first_name
     setUserName(firstName || 'Гость')
-    loadRequests()
+
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY)
+      const list = stored ? JSON.parse(stored) : []
+      setRequests(Array.isArray(list) ? list : [])
+    } catch (error) {
+      console.error('Failed to load requests', error)
+      setRequests([])
+    }
+    setLoading(false)
   }, [])
 
-  const handleVote = async (id) => {
-    try {
-      await fetch(`${API_BASE}/api/requests/${id}/vote`, { method: 'POST' })
-      await loadRequests()
-    } catch (error) {
-      console.error('Failed to vote', error)
-    }
+  const persist = (newRequests) => {
+    setRequests(newRequests)
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(newRequests))
   }
 
-  const handleSubmit = async (event) => {
+  const handleVote = (id) => {
+    const newRequests = requests.map((request) =>
+      request.id === id
+        ? { ...request, votes: (request.votes || 0) + 1 }
+        : request,
+    )
+    persist(newRequests)
+  }
+
+  const handleSubmit = (event) => {
     event.preventDefault()
-    try {
-      await fetch(`${API_BASE}/api/requests`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: name, price }),
-      })
-      setName('')
-      setPrice('')
-      setScreen('home')
-      await loadRequests()
-    } catch (error) {
-      console.error('Failed to create request', error)
+    const newRequest = {
+      id:
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : Date.now(),
+      title: name,
+      price,
+      votes: 0,
     }
+    persist([...requests, newRequest])
+    setName('')
+    setPrice('')
+    setScreen('home')
   }
 
   return (
