@@ -11,7 +11,7 @@ function App() {
   const [name, setName] = useState('')
   const [price, setPrice] = useState('')
   const [image, setImage] = useState(null)
-  const [pinnedComment, setPinnedComment] = useState('')
+  const [pinnedInputs, setPinnedInputs] = useState({})
   const [commentText, setCommentText] = useState({})
   const [openComments, setOpenComments] = useState({})
 
@@ -27,7 +27,9 @@ function App() {
 
   useEffect(() => {
     window.WebApp?.ready()
-    const firstName = window.WebApp?.initDataUnsafe?.user?.first_name || 'Гость'
+    const user = window.WebApp?.initDataUnsafe?.user
+    console.log('MAX User:', user)
+    const firstName = user?.first_name || 'Гость'
     setUserName(firstName)
     fetchRequests()
   }, [])
@@ -70,13 +72,32 @@ function App() {
     }
   }
 
+  const startEditPinned = (request) => {
+    setPinnedInputs((prev) => ({ ...prev, [request.id]: request.pinnedComment || '' }))
+  }
+
+  const handleSavePinned = async (id) => {
+    const value = (pinnedInputs[id] || '').trim()
+    try {
+      await fetch(`${API_URL}/${id}/pinned`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pinnedComment: value || null }),
+      })
+      setPinnedInputs((prev) => ({ ...prev, [id]: '' }))
+      await fetchRequests()
+    } catch (error) {
+      console.error('Failed to update pinned comment', error)
+    }
+  }
+
   const handleSubmit = async (event) => {
     event.preventDefault()
     try {
       const formData = new FormData()
       formData.append('title', name)
       formData.append('price', price)
-      formData.append('pinnedComment', pinnedComment)
+      formData.append('pinnedComment', 'null')
 
       if (image) {
         const compressed = await imageCompression(image, {
@@ -94,7 +115,6 @@ function App() {
       setName('')
       setPrice('')
       setImage(null)
-      setPinnedComment('')
       setScreen('home')
     } catch (error) {
       console.error('Failed to create request', error)
@@ -166,9 +186,36 @@ function App() {
                       <div className="comments-block">
                         {request.pinnedComment && (
                           <div className="pinned-comment">
-                            📌 <b>От администратора:</b> {request.pinnedComment}
+                            <span>
+                              📌 <b>От администратора:</b> {request.pinnedComment}
+                            </span>
+                            <button
+                              className="pinned-edit"
+                              type="button"
+                              onClick={() => startEditPinned(request)}
+                            >
+                              Изменить
+                            </button>
                           </div>
                         )}
+
+                        <div className="pinned-form">
+                          <input
+                            type="text"
+                            placeholder="Закрепленная ссылка от администратора"
+                            value={pinnedInputs[request.id] || ''}
+                            onChange={(event) =>
+                              setPinnedInputs((prev) => ({ ...prev, [request.id]: event.target.value }))
+                            }
+                          />
+                          <button
+                            className="primary-button"
+                            type="button"
+                            onClick={() => handleSavePinned(request.id)}
+                          >
+                            Сохранить ссылку
+                          </button>
+                        </div>
 
                         <div className="comments-list">
                           {request.comments?.map((c, i) => (
@@ -231,14 +278,6 @@ function App() {
                   type="file"
                   accept="image/*"
                   onChange={(event) => setImage(event.target.files?.[0] || null)}
-                />
-              </label>
-              <label className="field">
-                <span>Закрепленный комментарий / Ссылка</span>
-                <input
-                  type="text"
-                  value={pinnedComment}
-                  onChange={(event) => setPinnedComment(event.target.value)}
                 />
               </label>
               <div className="actions">

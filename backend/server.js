@@ -57,7 +57,7 @@ app.post('/api/requests', upload.single('image'), (req, res) => {
     imageUrl,
     approve_votes: 0,
     reject_votes: 0,
-    pinnedComment: pinnedComment || null,
+    pinnedComment: pinnedComment && pinnedComment !== 'null' ? pinnedComment : null,
     comments: [],
     voters: [],
   };
@@ -96,6 +96,19 @@ app.post('/api/requests/:id/comments', (req, res) => {
     const { text, author } = req.body || {};
     request.comments.push({ text, author });
     res.status(201).json(request);
+  } else {
+    res.status(404).json({ error: 'Заявка не найдена' });
+  }
+});
+
+// API для обновления закрепленной ссылки администратора
+app.put('/api/requests/:id/pinned', (req, res) => {
+  const id = Number(req.params.id);
+  const request = requests.find(r => r.id === id);
+  if (request) {
+    const { pinnedComment } = req.body || {};
+    request.pinnedComment = pinnedComment ? pinnedComment : null;
+    res.json(request);
   } else {
     res.status(404).json({ error: 'Заявка не найдена' });
   }

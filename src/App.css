@@ -1,7 +1,7 @@
 .app {
   min-height: 100vh;
   padding: 15px;
-  background: #121212;
+  background: #1e1e1e;
   color: #ffffff;
   display: flex;
   justify-content: center;
@@ -12,9 +12,11 @@
   max-width: 600px;
   width: 100%;
   margin: 0 auto;
-  padding: 15px;
+  padding: 20px;
   box-sizing: border-box;
   text-align: center;
+  border-radius: 16px;
+  background: #2d3748;
 }
 
 .eyebrow {
@@ -81,9 +83,9 @@ h1 {
   width: 100%;
   box-sizing: border-box;
   padding: 12px 14px;
-  border: 1px solid #444444;
+  border: 1px solid #4b5563;
   border-radius: 10px;
-  background: #2c2c2c;
+  background: #1f2937;
   color: #ffffff;
   font-size: 16px;
   outline: none;
@@ -106,9 +108,9 @@ h1 {
   width: 100%;
   min-height: 48px;
   padding: 12px 24px;
-  border: 1px solid #444444;
+  border: 1px solid #4b5563;
   border-radius: 12px;
-  background: #2c2c2c;
+  background: #1f2937;
   color: #ffffff;
   font-size: 16px;
   font-weight: 600;
@@ -117,7 +119,7 @@ h1 {
 }
 
 .secondary-button:hover {
-  background: #3a3a3a;
+  background: #374151;
 }
 
 .secondary-button:active {
@@ -140,7 +142,7 @@ h1 {
   gap: 12px;
   padding: 16px;
   border-radius: 12px;
-  background: #1e1e1e;
+  background: #374151;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
 
@@ -224,12 +226,60 @@ h1 {
 }
 
 .pinned-comment {
-  padding: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
   border-radius: 8px;
   background: #fff9c4;
   color: #000000;
   font-size: 14px;
+  text-align: left;
+  word-break: break-word;
 }
+
+.pinned-edit {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border: 1px solid #b45309;
+  border-radius: 8px;
+  background: transparent;
+  color: #92400e;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.pinned-edit:hover {
+  background: rgba(180, 83, 9, 0.15);
+}
+
+.pinned-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pinned-form input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 12px 14px;
+  border: 1px solid #4b5563;
+  border-radius: 10px;
+  background: #1f2937;
+  color: #ffffff;
+  font-size: 16px;
+  outline: none;
+}
+
+.pinned-form input:focus {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25);
+}
+
 
 .comments-list {
   display: flex;
@@ -254,9 +304,9 @@ h1 {
   box-sizing: border-box;
   min-height: 48px;
   padding: 12px 14px;
-  border: 1px solid #444444;
+  border: 1px solid #4b5563;
   border-radius: 10px;
-  background: #2c2c2c;
+  background: #1f2937;
   color: #ffffff;
   font-size: 16px;
   outline: none;
