@@ -3,42 +3,46 @@ import './App.css'
 
 const STORAGE_KEY = 'requests'
 
+function readRequests() {
+  const stored = localStorage.getItem(STORAGE_KEY)
+  if (!stored) {
+    return []
+  }
+  try {
+    const parsed = JSON.parse(stored)
+    return Array.isArray(parsed) ? parsed : []
+  } catch (error) {
+    console.error('Failed to parse requests', error)
+    return []
+  }
+}
+
 function App() {
   const [requests, setRequests] = useState([])
   const [screen, setScreen] = useState('home')
   const [userName, setUserName] = useState('Гость')
   const [name, setName] = useState('')
   const [price, setPrice] = useState('')
-  const [loading, setLoading] = useState(false)
 
   useEffect(() => {
     window.WebApp?.ready()
     const firstName = window.WebApp?.initDataUnsafe?.user?.first_name
     setUserName(firstName || 'Гость')
-
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY)
-      const list = stored ? JSON.parse(stored) : []
-      setRequests(Array.isArray(list) ? list : [])
-    } catch (error) {
-      console.error('Failed to load requests', error)
-      setRequests([])
-    }
-    setLoading(false)
+    setRequests(readRequests())
   }, [])
 
-  const persist = (newRequests) => {
-    setRequests(newRequests)
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(newRequests))
+  const saveRequests = (updated) => {
+    setRequests(updated)
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
   }
 
   const handleVote = (id) => {
-    const newRequests = requests.map((request) =>
+    const updated = requests.map((request) =>
       request.id === id
         ? { ...request, votes: (request.votes || 0) + 1 }
         : request,
     )
-    persist(newRequests)
+    saveRequests(updated)
   }
 
   const handleSubmit = (event) => {
@@ -52,7 +56,7 @@ function App() {
       price,
       votes: 0,
     }
-    persist([...requests, newRequest])
+    saveRequests([...requests, newRequest])
     setName('')
     setPrice('')
     setScreen('home')
@@ -74,9 +78,7 @@ function App() {
               Создать запрос
             </button>
 
-            {loading && requests.length === 0 ? (
-              <p className="description">Загрузка...</p>
-            ) : requests.length === 0 ? (
+            {requests.length === 0 ? (
               <p className="description">Пока нет запросов</p>
             ) : (
               <ul className="request-list">
