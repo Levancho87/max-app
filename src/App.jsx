@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import imageCompression from 'browser-image-compression'
 import './App.css'
 
-const API_BASE = 'https://max-app-backend-main.layero.app'
+const API_BASE = 'https://max-app-backend.layero.app'
 const API_URL = `${API_BASE}/api/requests`
 
 function App() {

@@ -4,7 +4,7 @@ const BOT_TOKEN = process.env.BOT_TOKEN;
 const API_BASE = 'https://platform-api2.max.ru';
 
 // Ссылка на твое мини-приложение (Layero)
-const WEB_APP_URL = 'https://max-app-backend-main.layero.app';
+const WEB_APP_URL = 'https://max-app-backend.layero.app';
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
