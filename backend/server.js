@@ -93,7 +93,7 @@ app.post('/api/requests/:id/vote', (req, res) => {
   }
 
   if (request.voters.some((voter) => String(voter) === String(userId))) {
-    return res.status(400).json({ error: 'Вы уже голосовали!' });
+    return res.status(400).json({ error: 'Вы уже голосовали' });
   }
 
   if (type === 'approve') {

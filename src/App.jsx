@@ -44,10 +44,11 @@ function App() {
 
   const handleVote = async (id, type) => {
     try {
+      const userId = window.WebApp?.initDataUnsafe?.user?.id || 'guest'
       const response = await fetch(`${API_URL}/${id}/vote`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type, userId: currentUserId }),
+        body: JSON.stringify({ type, userId }),
       })
 
       if (response.status === 400) {
