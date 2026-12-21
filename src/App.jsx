@@ -12,6 +12,23 @@ function getNormalizedUrl(rawUrl) {
   return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
 }
 
+function getReadCount(id) {
+  try {
+    const raw = localStorage.getItem(`read_comments_${id}`);
+    return raw ? Number(raw) || 0 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveReadCount(id, count) {
+  try {
+    localStorage.setItem(`read_comments_${id}`, String(count));
+  } catch {
+    // ignore
+  }
+}
+
 function App() {
   const [requests, setRequests] = useState([]);
   const [screen, setScreen] = useState('home');
@@ -23,6 +40,7 @@ function App() {
   const [openComments, setOpenComments] = useState({});
   const [commentText, setCommentText] = useState({});
   const [adminLinkInput, setAdminLinkInput] = useState({});
+  const [readCounts, setReadCounts] = useState({});
 
   const loadRequests = async () => {
     try {
@@ -68,8 +86,15 @@ function App() {
     }
   };
 
-  const toggleComments = (id) => {
-    setOpenComments((prev) => ({ ...prev, [id]: !prev[id] }));
+  const toggleComments = (id, commentsLength) => {
+    const willOpen = !openComments[id];
+
+    if (willOpen) {
+      saveReadCount(id, commentsLength);
+      setReadCounts((prev) => ({ ...prev, [id]: commentsLength }));
+    }
+
+    setOpenComments((prev) => ({ ...prev, [id]: willOpen }));
   };
 
   const handleAddComment = async (id) => {
@@ -234,6 +259,13 @@ function App() {
                   const comments = request.comments || [];
                   const normalizedAdminLink = getNormalizedUrl(request.adminLink);
 
+                  const savedRead =
+                    readCounts[request.id] !== undefined
+                      ? readCounts[request.id]
+                      : getReadCount(request.id);
+
+                  const unread = Math.max(0, comments.length - savedRead);
+
                   return (
                     <li className="request-card" key={request.id}>
                       <div className="request-main">
@@ -274,9 +306,29 @@ function App() {
                       <button
                         className="secondary-button"
                         type="button"
-                        onClick={() => toggleComments(request.id)}
+                        onClick={() => toggleComments(request.id, comments.length)}
                       >
                         Комментарии ({comments.length})
+                        {unread > 0 && (
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              marginLeft: '8px',
+                              minWidth: '20px',
+                              height: '20px',
+                              lineHeight: '20px',
+                              padding: '0 6px',
+                              borderRadius: '10px',
+                              background: '#e53935',
+                              color: '#fff',
+                              fontSize: '12px',
+                              fontWeight: 700,
+                              textAlign: 'center',
+                            }}
+                          >
+                            {unread}
+                          </span>
+                        )}
                       </button>
 
                       {openComments[request.id] && (
@@ -298,7 +350,9 @@ function App() {
                                 <button
                                   className="delete-button"
                                   type="button"
-                                  onClick={() => handleDeleteAdminLink(request.id)}
+                                  onClick={() =>
+                                    handleDeleteAdminLink(request.id)
+                                  }
                                 >
                                   Удалить
                                 </button>
@@ -352,7 +406,10 @@ function App() {
                                       className="delete-button"
                                       type="button"
                                       onClick={() =>
-                                        handleDeleteComment(request.id, comment.id)
+                                        handleDeleteComment(
+                                          request.id,
+                                          comment.id,
+                                        )
                                       }
                                     >
                                       Удалить
@@ -375,7 +432,9 @@ function App() {
                                 }))
                               }
                               onKeyDown={(e) => {
-                                if (e.key === 'Enter') handleAddComment(request.id);
+                                if (e.key === 'Enter') {
+                                  handleAddComment(request.id);
+                                }
                               }}
                             />
                             <button
