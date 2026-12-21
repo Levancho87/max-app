@@ -34,6 +34,58 @@ const upload = multer({
   },
 });
 
+// --- ФИЛЬТР НЕЦЕНЗУРНОЙ ЛЕКСИКИ ---
+const normalizeForFilter = (str) =>
+  String(str)
+    .toLowerCase()
+    .replace(/[a@]/g, 'а')
+    .replace(/e/g, 'е')
+    .replace(/o/g, 'о')
+    .replace(/p/g, 'р')
+    .replace(/c/g, 'с')
+    .replace(/x/g, 'х')
+    .replace(/y/g, 'у')
+    .replace(/k/g, 'к')
+    .replace(/m/g, 'м')
+    .replace(/t/g, 'т')
+    .replace(/h/g, 'н')
+    .replace(/b/g, 'в');
+
+const PROFANITY_PATTERNS = [
+  /ху[йяеёи][а-яё]*/i,
+  /пизд[а-яё]*/i,
+  /^бля(?:дь|ть|д|т)?$/i,
+  /ёб[а-яё]*/i,
+  /^е[бп](?:а|у|и|ё)[а-яё]*/i,
+  /^сук[аиуеё]/i,
+  /^муд[ао]к/i,
+  /^муд[аи]л/i,
+  /гандон/i,
+  /долбо[её]б/i,
+  /^у[её]б[а-яё]*/i,
+  /залуп[а-яё]*/i,
+  /^манда[а-яё]*/i,
+];
+
+const censorWord = (word) => {
+  const normalized = normalizeForFilter(word);
+  const isBad = PROFANITY_PATTERNS.some((re) => re.test(normalized));
+  if (!isBad) return word;
+  return '*'.repeat(Math.max(3, word.length));
+};
+
+const censorText = (text) => {
+  if (!text) return text;
+  return String(text)
+    .split(/(\s+|[.,!?;:()"'«»\-]+)/)
+    .map((part) => {
+      if (!part.trim() || /^[\s.,!?;:()"'«»\-]+$/.test(part)) return part;
+      return censorWord(part);
+    })
+    .join('');
+};
+// ---------------------------------
+
 let requests = [];
 let nextRequestId = Date.now();
 let nextCommentId = Date.now();
@@ -41,16 +93,12 @@ let nextCommentId = Date.now();
 const findRequest = (id) =>
   requests.find((item) => String(item.id) === String(id));
 
-// Проверяем, что это реальный ID из MAX, а не "guest"
 const isRealUserId = (value) => {
   if (value === undefined || value === null) return false;
-
   const normalized = String(value).trim();
-
   return normalized !== '' && normalized.toLowerCase() !== 'guest';
 };
 
-// Создатель определяется только по реальному ID
 const isCreator = (request, userId) =>
   isRealUserId(userId) &&
   isRealUserId(request.creatorId) &&
@@ -70,9 +118,8 @@ app.post('/api/requests', upload.single('image'), (req, res) => {
 
   const newRequest = {
     id: nextRequestId++,
-    // Если пришёл "guest" или пустое значение, создатель не назначается
     creatorId: isRealUserId(creatorId) ? String(creatorId).trim() : null,
-    title: String(title).trim(),
+    title: censorText(String(title).trim()),
     price: price !== undefined ? String(price).trim() : '',
     imageUrl: req.file ? req.file.filename : null,
     approve_votes: 0,
@@ -135,14 +182,12 @@ app.post('/api/requests/:id/admin-link', (req, res) => {
     return res.json(request);
   }
 
-  // Если пользователь ввёл ozon.ru/... — добавляем https://
   if (!/^https?:\/\//i.test(normalized)) {
     normalized = `https://${normalized}`;
   }
 
   try {
     const parsed = new URL(normalized);
-
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return res.status(400).json({ error: 'Некорректная ссылка' });
     }
@@ -185,7 +230,7 @@ app.post('/api/requests/:id/comments', (req, res) => {
 
   request.comments.push({
     id: nextCommentId++,
-    text: trimmed,
+    text: censorText(trimmed),
     author: author ? String(author) : 'Гость',
   });
 
@@ -207,7 +252,6 @@ app.delete('/api/requests/:id/comments/:commentId', (req, res) => {
   const index = request.comments.findIndex(
     (comment) => String(comment.id) === String(req.params.commentId),
   );
-
   if (index === -1) {
     return res.status(404).json({ error: 'Комментарий не найден' });
   }
@@ -224,7 +268,6 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 3000;
-
 app.listen(PORT, () => {
   console.log(`API server is running on port ${PORT}`);
 });

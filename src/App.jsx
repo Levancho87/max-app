@@ -102,11 +102,18 @@ function App() {
     if (!text) return;
 
     try {
-      await fetch(`${API_URL}/${id}/comments`, {
+      const res = await fetch(`${API_URL}/${id}/comments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text, author: userName }),
       });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || 'Не удалось добавить комментарий');
+        return;
+      }
+
       setCommentText((prev) => ({ ...prev, [id]: '' }));
       await loadRequests();
     } catch (error) {
@@ -198,7 +205,14 @@ function App() {
         formData.append('image', compressed, compressed.name);
       }
 
-      await fetch(API_URL, { method: 'POST', body: formData });
+      const res = await fetch(API_URL, { method: 'POST', body: formData });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || 'Не удалось создать запрос');
+        return;
+      }
+
       setTitle('');
       setPrice('');
       setImageFile(null);
