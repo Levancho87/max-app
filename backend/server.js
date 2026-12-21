@@ -38,14 +38,23 @@ let requests = [];
 let nextRequestId = Date.now();
 let nextCommentId = Date.now();
 
-const findRequest = (id) => requests.find((item) => String(item.id) === String(id));
+const findRequest = (id) =>
+  requests.find((item) => String(item.id) === String(id));
 
+// Проверяем, что это реальный ID из MAX, а не "guest"
+const isRealUserId = (value) => {
+  if (value === undefined || value === null) return false;
+
+  const normalized = String(value).trim();
+
+  return normalized !== '' && normalized.toLowerCase() !== 'guest';
+};
+
+// Создатель определяется только по реальному ID
 const isCreator = (request, userId) =>
-  userId !== undefined &&
-  userId !== null &&
-  request.creatorId !== undefined &&
-  request.creatorId !== null &&
-  String(userId) === String(request.creatorId);
+  isRealUserId(userId) &&
+  isRealUserId(request.creatorId) &&
+  String(userId).trim() === String(request.creatorId).trim();
 
 app.get('/api/requests', (req, res) => {
   const sorted = [...requests].sort((a, b) => Number(b.id) - Number(a.id));
@@ -61,7 +70,8 @@ app.post('/api/requests', upload.single('image'), (req, res) => {
 
   const newRequest = {
     id: nextRequestId++,
-    creatorId: creatorId !== undefined ? creatorId : null,
+    // Если пришёл "guest" или пустое значение, создатель не назначается
+    creatorId: isRealUserId(creatorId) ? String(creatorId).trim() : null,
     title: String(title).trim(),
     price: price !== undefined ? String(price).trim() : '',
     imageUrl: req.file ? req.file.filename : null,
@@ -113,12 +123,34 @@ app.post('/api/requests/:id/admin-link', (req, res) => {
   }
 
   const { link, userId } = req.body || {};
+
   if (!isCreator(request, userId)) {
     return res.status(403).json({ error: 'Доступ запрещён' });
   }
 
-  const trimmed = typeof link === 'string' ? link.trim() : '';
-  request.adminLink = trimmed || null;
+  let normalized = typeof link === 'string' ? link.trim() : '';
+
+  if (!normalized) {
+    request.adminLink = null;
+    return res.json(request);
+  }
+
+  // Если пользователь ввёл ozon.ru/... — добавляем https://
+  if (!/^https?:\/\//i.test(normalized)) {
+    normalized = `https://${normalized}`;
+  }
+
+  try {
+    const parsed = new URL(normalized);
+
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return res.status(400).json({ error: 'Некорректная ссылка' });
+    }
+  } catch {
+    return res.status(400).json({ error: 'Некорректная ссылка' });
+  }
+
+  request.adminLink = normalized;
   res.json(request);
 });
 
@@ -129,6 +161,7 @@ app.delete('/api/requests/:id/admin-link', (req, res) => {
   }
 
   const { userId } = req.body || {};
+
   if (!isCreator(request, userId)) {
     return res.status(403).json({ error: 'Доступ запрещён' });
   }
@@ -145,6 +178,7 @@ app.post('/api/requests/:id/comments', (req, res) => {
 
   const { text, author } = req.body || {};
   const trimmed = typeof text === 'string' ? text.trim() : '';
+
   if (!trimmed) {
     return res.status(400).json({ error: 'Пустой комментарий' });
   }
@@ -165,6 +199,7 @@ app.delete('/api/requests/:id/comments/:commentId', (req, res) => {
   }
 
   const { userId } = req.body || {};
+
   if (!isCreator(request, userId)) {
     return res.status(403).json({ error: 'Доступ запрещён' });
   }
@@ -172,6 +207,7 @@ app.delete('/api/requests/:id/comments/:commentId', (req, res) => {
   const index = request.comments.findIndex(
     (comment) => String(comment.id) === String(req.params.commentId),
   );
+
   if (index === -1) {
     return res.status(404).json({ error: 'Комментарий не найден' });
   }
@@ -188,6 +224,7 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 3000;
+
 app.listen(PORT, () => {
   console.log(`API server is running on port ${PORT}`);
 });

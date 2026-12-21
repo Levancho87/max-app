@@ -1,180 +1,200 @@
-import { useEffect, useState } from 'react'
-import imageCompression from 'browser-image-compression'
-import './App.css'
+import { useEffect, useState } from 'react';
+import imageCompression from 'browser-image-compression';
+import './App.css';
 
-const API_BASE = 'https://max-app-backend.layero.app'
-const API_URL = `${API_BASE}/api/requests`
+const API_HOST = 'https://max-app-backend.layero.app';
+const API_URL = `${API_HOST}/api/requests`;
+
+function getNormalizedUrl(rawUrl) {
+  if (!rawUrl) return '';
+  const trimmed = String(rawUrl).trim();
+  if (!trimmed) return '';
+  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+}
 
 function App() {
-  const [requests, setRequests] = useState([])
-  const [screen, setScreen] = useState('home')
-  const [userName, setUserName] = useState('Гость')
-  const [currentUserId, setCurrentUserId] = useState('guest')
-  const [newTitle, setNewTitle] = useState('')
-  const [newPrice, setNewPrice] = useState('')
-  const [newImage, setNewImage] = useState(null)
-  const [openComments, setOpenComments] = useState({})
-  const [commentText, setCommentText] = useState({})
-  const [adminLinkInputs, setAdminLinkInputs] = useState({})
+  const [requests, setRequests] = useState([]);
+  const [screen, setScreen] = useState('home');
+  const [userName, setUserName] = useState('Гость');
+  const [userId, setUserId] = useState('guest');
+  const [title, setTitle] = useState('');
+  const [price, setPrice] = useState('');
+  const [imageFile, setImageFile] = useState(null);
+  const [openComments, setOpenComments] = useState({});
+  const [commentText, setCommentText] = useState({});
+  const [adminLinkInput, setAdminLinkInput] = useState({});
 
-  const fetchRequests = async () => {
+  const loadRequests = async () => {
     try {
-      const response = await fetch(API_URL)
-      if (!response.ok) return
-      const data = await response.json()
-      setRequests(Array.isArray(data) ? data : [])
+      const res = await fetch(API_URL);
+      if (!res.ok) return;
+      const data = await res.json();
+      setRequests(Array.isArray(data) ? data : []);
     } catch (error) {
-      console.error('Не удалось загрузить запросы', error)
+      console.error('Не удалось загрузить запросы', error);
     }
-  }
+  };
 
   useEffect(() => {
-    window.WebApp?.ready?.()
+    window.WebApp?.ready?.();
 
-    const user = window.WebApp?.initDataUnsafe?.user
+    const user = window.WebApp?.initDataUnsafe?.user;
     if (user) {
-      setUserName(user.first_name || 'Гость')
-      setCurrentUserId(user.id ?? 'guest')
+      setUserName(user.first_name || 'Гость');
+      setUserId(user.id ?? user.user_id ?? 'guest');
     }
 
-    fetchRequests()
-    const intervalId = setInterval(fetchRequests, 5000)
-    return () => clearInterval(intervalId)
-  }, [])
+    loadRequests();
+    const timer = setInterval(loadRequests, 5000);
+    return () => clearInterval(timer);
+  }, []);
 
   const handleVote = async (id, type) => {
     try {
-      const userId = window.WebApp?.initDataUnsafe?.user?.id || 'guest'
-      const response = await fetch(`${API_URL}/${id}/vote`, {
+      const res = await fetch(`${API_URL}/${id}/vote`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type, userId }),
-      })
+      });
 
-      if (response.status === 400) {
-        alert('Вы уже голосовали!')
-        return
+      if (res.status === 400) {
+        alert('Вы уже голосовали!');
+        return;
       }
 
-      await fetchRequests()
+      await loadRequests();
     } catch (error) {
-      console.error('Не удалось проголосовать', error)
+      console.error('Не удалось проголосовать', error);
     }
-  }
+  };
 
   const toggleComments = (id) => {
-    setOpenComments((prev) => ({ ...prev, [id]: !prev[id] }))
-  }
+    setOpenComments((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const handleAddComment = async (id) => {
-    const text = (commentText[id] || '').trim()
-    if (!text) return
+    const text = (commentText[id] || '').trim();
+    if (!text) return;
 
     try {
       await fetch(`${API_URL}/${id}/comments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text, author: userName }),
-      })
-      setCommentText((prev) => ({ ...prev, [id]: '' }))
-      await fetchRequests()
+      });
+      setCommentText((prev) => ({ ...prev, [id]: '' }));
+      await loadRequests();
     } catch (error) {
-      console.error('Не удалось добавить комментарий', error)
+      console.error('Не удалось добавить комментарий', error);
     }
-  }
+  };
 
   const handleDeleteComment = async (requestId, commentId) => {
     try {
-      const response = await fetch(`${API_URL}/${requestId}/comments/${commentId}`, {
+      const res = await fetch(`${API_URL}/${requestId}/comments/${commentId}`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: currentUserId }),
-      })
+        body: JSON.stringify({ userId }),
+      });
 
-      if (response.status === 403) {
-        alert('Только автор запроса может удалить комментарий')
-        return
+      if (res.status === 403) {
+        alert('Только автор запроса может удалить комментарий');
+        return;
       }
 
-      await fetchRequests()
+      await loadRequests();
     } catch (error) {
-      console.error('Не удалось удалить комментарий', error)
+      console.error('Не удалось удалить комментарий', error);
     }
-  }
+  };
 
   const handleSaveAdminLink = async (id) => {
-    const link = (adminLinkInputs[id] || '').trim()
+    const link = (adminLinkInput[id] || '').trim();
+    if (!link) return;
 
     try {
-      const response = await fetch(`${API_URL}/${id}/admin-link`, {
+      const res = await fetch(`${API_URL}/${id}/admin-link`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ link, userId: currentUserId }),
-      })
+        body: JSON.stringify({ link, userId }),
+      });
 
-      if (response.status === 403) {
-        alert('Только автор запроса может изменить ссылку')
-        return
+      if (res.status === 403) {
+        alert('Только автор запроса может изменить ссылку');
+        return;
       }
 
-      setAdminLinkInputs((prev) => ({ ...prev, [id]: '' }))
-      await fetchRequests()
+      if (res.status === 400) {
+        alert('Некорректная ссылка');
+        return;
+      }
+
+      setAdminLinkInput((prev) => ({ ...prev, [id]: '' }));
+      await loadRequests();
     } catch (error) {
-      console.error('Не удалось сохранить ссылку', error)
+      console.error('Не удалось сохранить ссылку', error);
     }
-  }
+  };
 
   const handleDeleteAdminLink = async (id) => {
     try {
-      const response = await fetch(`${API_URL}/${id}/admin-link`, {
+      const res = await fetch(`${API_URL}/${id}/admin-link`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: currentUserId }),
-      })
+        body: JSON.stringify({ userId }),
+      });
 
-      if (response.status === 403) {
-        alert('Только автор запроса может удалить ссылку')
-        return
+      if (res.status === 403) {
+        alert('Только автор запроса может удалить ссылку');
+        return;
       }
 
-      await fetchRequests()
+      await loadRequests();
     } catch (error) {
-      console.error('Не удалось удалить ссылку', error)
+      console.error('Не удалось удалить ссылку', error);
     }
-  }
+  };
 
-  const handleSubmit = async (event) => {
-    event.preventDefault()
-    if (!newTitle.trim()) return
+  const handleCreateRequest = async (e) => {
+    e.preventDefault();
+    if (!title.trim()) return;
 
     try {
-      const formData = new FormData()
-      formData.append('title', newTitle.trim())
-      formData.append('price', newPrice.trim())
-      formData.append('creatorId', String(currentUserId))
+      const formData = new FormData();
+      formData.append('title', title.trim());
+      formData.append('price', price.trim());
+      formData.append('creatorId', String(userId));
 
-      if (newImage) {
-        const compressed = await imageCompression(newImage, {
+      if (imageFile) {
+        const compressed = await imageCompression(imageFile, {
           maxSizeMB: 0.2,
           maxWidthOrHeight: 800,
-        })
-        formData.append('image', compressed, compressed.name)
+        });
+        formData.append('image', compressed, compressed.name);
       }
 
-      await fetch(API_URL, {
-        method: 'POST',
-        body: formData,
-      })
-
-      setNewTitle('')
-      setNewPrice('')
-      setNewImage(null)
-      setScreen('home')
-      await fetchRequests()
+      await fetch(API_URL, { method: 'POST', body: formData });
+      setTitle('');
+      setPrice('');
+      setImageFile(null);
+      setScreen('home');
+      await loadRequests();
     } catch (error) {
-      console.error('Не удалось создать запрос', error)
+      console.error('Не удалось создать запрос', error);
     }
-  }
+  };
+
+  const handleOpenAdminLink = (e, rawLink) => {
+    const url = getNormalizedUrl(rawLink);
+    if (!url) {
+      e.preventDefault();
+      return;
+    }
+    if (window.WebApp?.openLink) {
+      e.preventDefault();
+      window.WebApp.openLink(url);
+    }
+  };
 
   return (
     <main className="app">
@@ -200,8 +220,19 @@ function App() {
             ) : (
               <ul className="request-list">
                 {requests.map((request) => {
-                  const isCreator = String(currentUserId) === String(request.creatorId)
-                  const comments = request.comments || []
+                  const isRealUser =
+                    String(userId).trim().toLowerCase() !== 'guest';
+                  const isRealCreator =
+                    request.creatorId !== null &&
+                    request.creatorId !== undefined &&
+                    String(request.creatorId).trim().toLowerCase() !== 'guest';
+                  const isCreator =
+                    isRealUser &&
+                    isRealCreator &&
+                    String(userId).trim() === String(request.creatorId).trim();
+
+                  const comments = request.comments || [];
+                  const normalizedAdminLink = getNormalizedUrl(request.adminLink);
 
                   return (
                     <li className="request-card" key={request.id}>
@@ -209,14 +240,16 @@ function App() {
                         {request.imageUrl && (
                           <img
                             className="request-image"
-                            src={`${API_BASE}/uploads/${request.imageUrl}`}
+                            src={`${API_HOST}/uploads/${request.imageUrl}`}
                             alt={request.title}
                           />
                         )}
                         <div className="request-info">
                           <span className="request-title">{request.title}</span>
                           {request.price !== '' && request.price !== null && (
-                            <span className="request-price">{request.price} руб.</span>
+                            <span className="request-price">
+                              {request.price} руб.
+                            </span>
                           )}
                         </div>
                       </div>
@@ -252,9 +285,12 @@ function App() {
                             <div className="admin-link-box">
                               <a
                                 className="admin-link"
-                                href={request.adminLink}
+                                href={normalizedAdminLink}
                                 target="_blank"
                                 rel="noopener noreferrer"
+                                onClick={(e) =>
+                                  handleOpenAdminLink(e, request.adminLink)
+                                }
                               >
                                 {request.adminLink}
                               </a>
@@ -275,11 +311,11 @@ function App() {
                               <input
                                 type="text"
                                 placeholder="Ссылка для участников"
-                                value={adminLinkInputs[request.id] || ''}
-                                onChange={(event) =>
-                                  setAdminLinkInputs((prev) => ({
+                                value={adminLinkInput[request.id] || ''}
+                                onChange={(e) =>
+                                  setAdminLinkInput((prev) => ({
                                     ...prev,
-                                    [request.id]: event.target.value,
+                                    [request.id]: e.target.value,
                                   }))
                                 }
                               />
@@ -288,14 +324,18 @@ function App() {
                                 type="button"
                                 onClick={() => handleSaveAdminLink(request.id)}
                               >
-                                {request.adminLink ? 'Обновить ссылку' : 'Добавить ссылку'}
+                                {request.adminLink
+                                  ? 'Обновить ссылку'
+                                  : 'Добавить ссылку'}
                               </button>
                             </div>
                           )}
 
                           <div className="comments-list">
                             {comments.length === 0 ? (
-                              <p className="empty-comments">Комментариев пока нет</p>
+                              <p className="empty-comments">
+                                Комментариев пока нет
+                              </p>
                             ) : (
                               comments.map((comment) => (
                                 <div className="comment-item" key={comment.id}>
@@ -303,7 +343,9 @@ function App() {
                                     <span className="comment-author">
                                       {comment.author || 'Гость'}
                                     </span>
-                                    <p className="comment-text">{comment.text}</p>
+                                    <p className="comment-text">
+                                      {comment.text}
+                                    </p>
                                   </div>
                                   {isCreator && (
                                     <button
@@ -326,16 +368,14 @@ function App() {
                               type="text"
                               placeholder="Ваш комментарий"
                               value={commentText[request.id] || ''}
-                              onChange={(event) =>
+                              onChange={(e) =>
                                 setCommentText((prev) => ({
                                   ...prev,
-                                  [request.id]: event.target.value,
+                                  [request.id]: e.target.value,
                                 }))
                               }
-                              onKeyDown={(event) => {
-                                if (event.key === 'Enter') {
-                                  handleAddComment(request.id)
-                                }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleAddComment(request.id);
                               }}
                             />
                             <button
@@ -349,19 +389,19 @@ function App() {
                         </div>
                       )}
                     </li>
-                  )
+                  );
                 })}
               </ul>
             )}
           </>
         ) : (
-          <form className="form" onSubmit={handleSubmit}>
+          <form className="form" onSubmit={handleCreateRequest}>
             <label className="field">
               <span>Название</span>
               <input
                 type="text"
-                value={newTitle}
-                onChange={(event) => setNewTitle(event.target.value)}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
                 required
               />
             </label>
@@ -370,8 +410,8 @@ function App() {
               <span>Цена</span>
               <input
                 type="number"
-                value={newPrice}
-                onChange={(event) => setNewPrice(event.target.value)}
+                value={price}
+                onChange={(e) => setPrice(e.target.value)}
               />
             </label>
 
@@ -380,7 +420,7 @@ function App() {
               <input
                 type="file"
                 accept="image/*"
-                onChange={(event) => setNewImage(event.target.files?.[0] || null)}
+                onChange={(e) => setImageFile(e.target.files?.[0] || null)}
               />
             </label>
 
@@ -400,7 +440,7 @@ function App() {
         )}
       </div>
     </main>
-  )
+  );
 }
 
-export default App
+export default App;
