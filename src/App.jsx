@@ -511,6 +511,16 @@ function App() {
             </div>
           </form>
         )}
+
+        <footer className="footer">
+          <a href="/privacy.html" target="_blank" rel="noopener noreferrer">
+            Политика конфиденциальности
+          </a>
+          <span>•</span>
+          <a href="/terms.html" target="_blank" rel="noopener noreferrer">
+            Пользовательское соглашение
+          </a>
+        </footer>
       </div>
     </main>
   );
