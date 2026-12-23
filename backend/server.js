@@ -1,29 +1,17 @@
 const express = require('express');
 const cors = require('cors');
 const multer = require('multer');
-const path = require('path');
-const fs = require('fs');
 
 const app = express();
 app.use(cors());
 app.use(express.json());
 
-const uploadsDir = path.join(__dirname, 'uploads');
-if (!fs.existsSync(uploadsDir)) {
-  fs.mkdirSync(uploadsDir, { recursive: true });
-}
-app.use('/uploads', express.static(uploadsDir));
-
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, uploadsDir),
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname) || '.jpg';
-    cb(null, `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
-  },
-});
+const FIREBASE_URL =
+  process.env.FIREBASE_URL ||
+  'https://sovet-druzei-default-rtdb.firebaseio.com';
 
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
     if (file.mimetype.startsWith('image/')) {
@@ -86,12 +74,29 @@ const censorText = (text) => {
 };
 // ---------------------------------
 
-let requests = [];
-let nextRequestId = Date.now();
 let nextCommentId = Date.now();
 
-const findRequest = (id) =>
-  requests.find((item) => String(item.id) === String(id));
+async function fbGet(path) {
+  const res = await fetch(`${FIREBASE_URL}/${path}.json`);
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`Firebase GET ${path} failed: ${res.status} ${text}`);
+  }
+  return res.json();
+}
+
+async function fbPut(path, data) {
+  const res = await fetch(`${FIREBASE_URL}/${path}.json`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`Firebase PUT ${path} failed: ${res.status} ${text}`);
+  }
+  return res.json();
+}
 
 const isRealUserId = (value) => {
   if (value === undefined || value === null) return false;
@@ -104,160 +109,257 @@ const isCreator = (request, userId) =>
   isRealUserId(request.creatorId) &&
   String(userId).trim() === String(request.creatorId).trim();
 
-app.get('/api/requests', (req, res) => {
-  const sorted = [...requests].sort((a, b) => Number(b.id) - Number(a.id));
-  res.json(sorted);
-});
+function normalizeForClient(raw) {
+  if (!raw) return null;
 
-app.post('/api/requests', upload.single('image'), (req, res) => {
-  const { title, price, creatorId } = req.body || {};
+  const comments = raw.comments ? Object.values(raw.comments) : [];
+  comments.sort((a, b) => Number(a.id) - Number(b.id));
 
-  if (!title || !String(title).trim()) {
-    return res.status(400).json({ error: 'Не указано название' });
-  }
-
-  const newRequest = {
-    id: nextRequestId++,
-    creatorId: isRealUserId(creatorId) ? String(creatorId).trim() : null,
-    title: censorText(String(title).trim()),
-    price: price !== undefined ? String(price).trim() : '',
-    imageUrl: req.file ? req.file.filename : null,
-    approve_votes: 0,
-    reject_votes: 0,
-    adminLink: null,
-    voters: [],
-    comments: [],
+  return {
+    id: raw.id,
+    creatorId: raw.creatorId ?? null,
+    title: raw.title ?? '',
+    price: raw.price ?? '',
+    imageUrl: raw.imageUrl ?? null,
+    approve_votes: raw.approve_votes ?? 0,
+    reject_votes: raw.reject_votes ?? 0,
+    adminLink: raw.adminLink ?? null,
+    comments,
   };
+}
 
-  requests.push(newRequest);
-  res.status(201).json(newRequest);
-});
-
-app.post('/api/requests/:id/vote', (req, res) => {
-  const request = findRequest(req.params.id);
-  if (!request) {
-    return res.status(404).json({ error: 'Заявка не найдена' });
-  }
-
-  const { type, userId } = req.body || {};
-
-  if (type !== 'approve' && type !== 'reject') {
-    return res.status(400).json({ error: 'Неверный тип голоса' });
-  }
-
-  if (userId === undefined || userId === null || userId === '') {
-    return res.status(400).json({ error: 'Не указан пользователь' });
-  }
-
-  if (request.voters.some((voter) => String(voter) === String(userId))) {
-    return res.status(400).json({ error: 'Вы уже голосовали' });
-  }
-
-  if (type === 'approve') {
-    request.approve_votes += 1;
-  } else {
-    request.reject_votes += 1;
-  }
-
-  request.voters.push(userId);
-  res.json(request);
-});
-
-app.post('/api/requests/:id/admin-link', (req, res) => {
-  const request = findRequest(req.params.id);
-  if (!request) {
-    return res.status(404).json({ error: 'Заявка не найдена' });
-  }
-
-  const { link, userId } = req.body || {};
-
-  if (!isCreator(request, userId)) {
-    return res.status(403).json({ error: 'Доступ запрещён' });
-  }
-
-  let normalized = typeof link === 'string' ? link.trim() : '';
-
-  if (!normalized) {
-    request.adminLink = null;
-    return res.json(request);
-  }
-
-  if (!/^https?:\/\//i.test(normalized)) {
-    normalized = `https://${normalized}`;
-  }
-
+app.get('/api/requests', async (req, res) => {
   try {
-    const parsed = new URL(normalized);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    const raw = await fbGet('requests');
+    if (!raw) return res.json([]);
+    const list = Object.values(raw).map(normalizeForClient);
+    list.sort((a, b) => Number(b.id) - Number(a.id));
+    res.json(list);
+  } catch (error) {
+    console.error('GET /api/requests error:', error);
+    res.status(500).json({ error: 'Не удалось загрузить запросы' });
+  }
+});
+
+app.post('/api/requests', upload.single('image'), async (req, res) => {
+  try {
+    const { title, price, creatorId } = req.body || {};
+
+    if (!title || !String(title).trim()) {
+      return res.status(400).json({ error: 'Не указано название' });
+    }
+
+    const id = Date.now();
+    let imageUrl = null;
+
+    if (req.file) {
+      const mime = req.file.mimetype || 'image/jpeg';
+      const base64 = req.file.buffer.toString('base64');
+      await fbPut(`images/${id}`, {
+        dataUrl: `data:${mime};base64,${base64}`,
+      });
+      imageUrl = `/api/images/${id}`;
+    }
+
+    const rawRequest = {
+      id,
+      creatorId: isRealUserId(creatorId) ? String(creatorId).trim() : null,
+      title: censorText(String(title).trim()),
+      price: price !== undefined ? String(price).trim() : '',
+      imageUrl,
+      approve_votes: 0,
+      reject_votes: 0,
+      adminLink: null,
+      voters: {},
+      comments: {},
+    };
+
+    await fbPut(`requests/${id}`, rawRequest);
+    res.status(201).json(normalizeForClient(rawRequest));
+  } catch (error) {
+    console.error('POST /api/requests error:', error);
+    res.status(500).json({ error: 'Не удалось создать запрос' });
+  }
+});
+
+app.get('/api/images/:id', async (req, res) => {
+  try {
+    const img = await fbGet(`images/${req.params.id}`);
+    if (!img || !img.dataUrl) return res.status(404).send('Not found');
+
+    const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(
+      img.dataUrl,
+    );
+    if (!match) return res.status(404).send('Not found');
+
+    const mime = match[1];
+    const buffer = Buffer.from(match[2], 'base64');
+
+    res.set('Content-Type', mime);
+    res.set('Cache-Control', 'public, max-age=31536000, immutable');
+    res.send(buffer);
+  } catch (error) {
+    console.error('GET /api/images error:', error);
+    res.status(500).send('Error');
+  }
+});
+
+app.post('/api/requests/:id/vote', async (req, res) => {
+  try {
+    const id = req.params.id;
+    const raw = await fbGet(`requests/${id}`);
+    if (!raw) return res.status(404).json({ error: 'Заявка не найдена' });
+
+    const { type, userId } = req.body || {};
+
+    if (type !== 'approve' && type !== 'reject') {
+      return res.status(400).json({ error: 'Неверный тип голоса' });
+    }
+
+    if (userId === undefined || userId === null || userId === '') {
+      return res.status(400).json({ error: 'Не указан пользователь' });
+    }
+
+    const key = String(userId);
+    raw.voters = raw.voters || {};
+
+    if (raw.voters[key]) {
+      return res.status(400).json({ error: 'Вы уже голосовали' });
+    }
+
+    raw.voters[key] = true;
+
+    if (type === 'approve') {
+      raw.approve_votes = (raw.approve_votes || 0) + 1;
+    } else {
+      raw.reject_votes = (raw.reject_votes || 0) + 1;
+    }
+
+    await fbPut(`requests/${id}`, raw);
+    res.json(normalizeForClient(raw));
+  } catch (error) {
+    console.error('POST vote error:', error);
+    res.status(500).json({ error: 'Не удалось проголосовать' });
+  }
+});
+
+app.post('/api/requests/:id/admin-link', async (req, res) => {
+  try {
+    const id = req.params.id;
+    const raw = await fbGet(`requests/${id}`);
+    if (!raw) return res.status(404).json({ error: 'Заявка не найдена' });
+
+    const { link, userId } = req.body || {};
+
+    if (!isCreator(raw, userId)) {
+      return res.status(403).json({ error: 'Доступ запрещён' });
+    }
+
+    let normalized = typeof link === 'string' ? link.trim() : '';
+
+    if (!normalized) {
+      raw.adminLink = null;
+      await fbPut(`requests/${id}`, raw);
+      return res.json(normalizeForClient(raw));
+    }
+
+    if (!/^https?:\/\//i.test(normalized)) {
+      normalized = `https://${normalized}`;
+    }
+
+    try {
+      const parsed = new URL(normalized);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return res.status(400).json({ error: 'Некорректная ссылка' });
+      }
+    } catch {
       return res.status(400).json({ error: 'Некорректная ссылка' });
     }
-  } catch {
-    return res.status(400).json({ error: 'Некорректная ссылка' });
-  }
 
-  request.adminLink = normalized;
-  res.json(request);
+    raw.adminLink = normalized;
+    await fbPut(`requests/${id}`, raw);
+    res.json(normalizeForClient(raw));
+  } catch (error) {
+    console.error('POST admin-link error:', error);
+    res.status(500).json({ error: 'Не удалось сохранить ссылку' });
+  }
 });
 
-app.delete('/api/requests/:id/admin-link', (req, res) => {
-  const request = findRequest(req.params.id);
-  if (!request) {
-    return res.status(404).json({ error: 'Заявка не найдена' });
+app.delete('/api/requests/:id/admin-link', async (req, res) => {
+  try {
+    const id = req.params.id;
+    const raw = await fbGet(`requests/${id}`);
+    if (!raw) return res.status(404).json({ error: 'Заявка не найдена' });
+
+    const { userId } = req.body || {};
+
+    if (!isCreator(raw, userId)) {
+      return res.status(403).json({ error: 'Доступ запрещён' });
+    }
+
+    raw.adminLink = null;
+    await fbPut(`requests/${id}`, raw);
+    res.json(normalizeForClient(raw));
+  } catch (error) {
+    console.error('DELETE admin-link error:', error);
+    res.status(500).json({ error: 'Не удалось удалить ссылку' });
   }
-
-  const { userId } = req.body || {};
-
-  if (!isCreator(request, userId)) {
-    return res.status(403).json({ error: 'Доступ запрещён' });
-  }
-
-  request.adminLink = null;
-  res.json(request);
 });
 
-app.post('/api/requests/:id/comments', (req, res) => {
-  const request = findRequest(req.params.id);
-  if (!request) {
-    return res.status(404).json({ error: 'Заявка не найдена' });
+app.post('/api/requests/:id/comments', async (req, res) => {
+  try {
+    const id = req.params.id;
+    const raw = await fbGet(`requests/${id}`);
+    if (!raw) return res.status(404).json({ error: 'Заявка не найдена' });
+
+    const { text, author } = req.body || {};
+    const trimmed = typeof text === 'string' ? text.trim() : '';
+
+    if (!trimmed) {
+      return res.status(400).json({ error: 'Пустой комментарий' });
+    }
+
+    const commentId = nextCommentId++;
+    raw.comments = raw.comments || {};
+    raw.comments[commentId] = {
+      id: commentId,
+      text: censorText(trimmed),
+      author: author ? String(author) : 'Гость',
+    };
+
+    await fbPut(`requests/${id}`, raw);
+    res.status(201).json(normalizeForClient(raw));
+  } catch (error) {
+    console.error('POST comment error:', error);
+    res.status(500).json({ error: 'Не удалось добавить комментарий' });
   }
-
-  const { text, author } = req.body || {};
-  const trimmed = typeof text === 'string' ? text.trim() : '';
-
-  if (!trimmed) {
-    return res.status(400).json({ error: 'Пустой комментарий' });
-  }
-
-  request.comments.push({
-    id: nextCommentId++,
-    text: censorText(trimmed),
-    author: author ? String(author) : 'Гость',
-  });
-
-  res.status(201).json(request);
 });
 
-app.delete('/api/requests/:id/comments/:commentId', (req, res) => {
-  const request = findRequest(req.params.id);
-  if (!request) {
-    return res.status(404).json({ error: 'Заявка не найдена' });
+app.delete('/api/requests/:id/comments/:commentId', async (req, res) => {
+  try {
+    const id = req.params.id;
+    const raw = await fbGet(`requests/${id}`);
+    if (!raw) return res.status(404).json({ error: 'Заявка не найдена' });
+
+    const { userId } = req.body || {};
+
+    if (!isCreator(raw, userId)) {
+      return res.status(403).json({ error: 'Доступ запрещён' });
+    }
+
+    raw.comments = raw.comments || {};
+
+    if (!raw.comments[req.params.commentId]) {
+      return res.status(404).json({ error: 'Комментарий не найден' });
+    }
+
+    delete raw.comments[req.params.commentId];
+    await fbPut(`requests/${id}`, raw);
+    res.json(normalizeForClient(raw));
+  } catch (error) {
+    console.error('DELETE comment error:', error);
+    res.status(500).json({ error: 'Не удалось удалить комментарий' });
   }
-
-  const { userId } = req.body || {};
-
-  if (!isCreator(request, userId)) {
-    return res.status(403).json({ error: 'Доступ запрещён' });
-  }
-
-  const index = request.comments.findIndex(
-    (comment) => String(comment.id) === String(req.params.commentId),
-  );
-  if (index === -1) {
-    return res.status(404).json({ error: 'Комментарий не найден' });
-  }
-
-  request.comments.splice(index, 1);
-  res.json(request);
 });
 
 app.use((err, req, res, next) => {
@@ -268,6 +370,7 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 3000;
+
 app.listen(PORT, () => {
   console.log(`API server is running on port ${PORT}`);
 });

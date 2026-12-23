@@ -280,13 +280,21 @@ function App() {
 
                   const unread = Math.max(0, comments.length - savedRead);
 
+                  const imageSrc = !request.imageUrl
+                    ? ''
+                    : request.imageUrl.startsWith('http')
+                      ? request.imageUrl
+                      : request.imageUrl.startsWith('/')
+                        ? `${API_HOST}${request.imageUrl}`
+                        : `${API_HOST}/uploads/${request.imageUrl}`;
+
                   return (
                     <li className="request-card" key={request.id}>
                       <div className="request-main">
                         {request.imageUrl && (
                           <img
                             className="request-image"
-                            src={`${API_HOST}/uploads/${request.imageUrl}`}
+                            src={imageSrc}
                             alt={request.title}
                           />
                         )}
