@@ -41,6 +41,8 @@ function App() {
   const [commentText, setCommentText] = useState({});
   const [adminLinkInput, setAdminLinkInput] = useState({});
   const [readCounts, setReadCounts] = useState({});
+  const [previewImage, setPreviewImage] = useState(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const loadRequests = async () => {
     try {
@@ -190,6 +192,9 @@ function App() {
   const handleCreateRequest = async (e) => {
     e.preventDefault();
     if (!title.trim()) return;
+    if (isSubmitting) return;
+
+    setIsSubmitting(true);
 
     try {
       const formData = new FormData();
@@ -220,6 +225,8 @@ function App() {
       await loadRequests();
     } catch (error) {
       console.error('Не удалось создать запрос', error);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -296,6 +303,7 @@ function App() {
                             className="request-image"
                             src={imageSrc}
                             alt={request.title}
+                            onClick={() => setPreviewImage(imageSrc)}
                           />
                         )}
                         <div className="request-info">
@@ -506,8 +514,12 @@ function App() {
             </label>
 
             <div className="actions">
-              <button className="primary-button" type="submit">
-                Отправить
+              <button
+                className="primary-button"
+                type="submit"
+                disabled={isSubmitting}
+              >
+                {isSubmitting ? 'Отправляется…' : 'Отправить'}
               </button>
               <button
                 className="secondary-button"
@@ -530,6 +542,19 @@ function App() {
           </a>
         </footer>
       </div>
+
+      {previewImage && (
+        <div
+          className="image-preview-overlay"
+          onClick={() => setPreviewImage(null)}
+        >
+          <img
+            className="image-preview-full"
+            src={previewImage}
+            alt="Просмотр"
+          />
+        </div>
+      )}
     </main>
   );
 }
