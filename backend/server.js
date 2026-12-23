@@ -109,6 +109,61 @@ const isCreator = (request, userId) =>
   isRealUserId(request.creatorId) &&
   String(userId).trim() === String(request.creatorId).trim();
 
+// --- ЛИМИТЫ НА СОЗДАНИЕ ЗАПРОСОВ ---
+const DAILY_LIMIT = 3;
+const MIN_INTERVAL_MS = 15 * 60 * 1000;
+
+function todayString() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+async function checkRateLimit(userId) {
+  if (!isRealUserId(userId)) {
+    return { allowed: true, today: null, currentCount: 0 };
+  }
+
+  const key = String(userId).trim();
+  const today = todayString();
+  const limits = (await fbGet(`rateLimits/${key}`)) || {};
+
+  if (limits.date !== today) {
+    return { allowed: true, today, currentCount: 0 };
+  }
+
+  const count = limits.count || 0;
+  const last = limits.lastCreatedAt || 0;
+  const now = Date.now();
+
+  if (count >= DAILY_LIMIT) {
+    return {
+      allowed: false,
+      error: `Лимит: не более ${DAILY_LIMIT} запросов в день. Попробуйте завтра.`,
+    };
+  }
+
+  if (last && now - last < MIN_INTERVAL_MS) {
+    const waitMin = Math.ceil((MIN_INTERVAL_MS - (now - last)) / 60000);
+    return {
+      allowed: false,
+      error: `Подождите ещё ${waitMin} мин. перед созданием нового запроса.`,
+    };
+  }
+
+  return { allowed: true, today, currentCount: count };
+}
+
+async function updateRateLimit(userId, today, currentCount) {
+  if (!isRealUserId(userId) || !today) return;
+
+  const key = String(userId).trim();
+  await fbPut(`rateLimits/${key}`, {
+    date: today,
+    count: (currentCount || 0) + 1,
+    lastCreatedAt: Date.now(),
+  });
+}
+// ---------------------------------
+
 function normalizeForClient(raw) {
   if (!raw) return null;
 
@@ -149,6 +204,11 @@ app.post('/api/requests', upload.single('image'), async (req, res) => {
       return res.status(400).json({ error: 'Не указано название' });
     }
 
+    const rate = await checkRateLimit(creatorId);
+    if (!rate.allowed) {
+      return res.status(429).json({ error: rate.error });
+    }
+
     const id = Date.now();
     let imageUrl = null;
 
@@ -175,6 +235,8 @@ app.post('/api/requests', upload.single('image'), async (req, res) => {
     };
 
     await fbPut(`requests/${id}`, rawRequest);
+    await updateRateLimit(creatorId, rate.today, rate.currentCount);
+
     res.status(201).json(normalizeForClient(rawRequest));
   } catch (error) {
     console.error('POST /api/requests error:', error);

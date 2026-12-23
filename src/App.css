@@ -69,6 +69,11 @@ h1 {
   transform: translateY(1px);
 }
 
+.primary-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .secondary-button {
   border: 1px solid #45454f;
   background-color: #34343f;
@@ -122,6 +127,12 @@ h1 {
   flex-shrink: 0;
   border-radius: 8px;
   object-fit: cover;
+  cursor: pointer;
+  transition: transform 0.1s ease;
+}
+
+.request-image:active {
+  transform: scale(0.96);
 }
 
 .request-info {
@@ -366,6 +377,26 @@ h1 {
 
 .footer a:hover {
   color: #b3c8ff;
+}
+
+/* Полноэкранный просмотр картинки */
+.image-preview-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 12px;
+  cursor: zoom-out;
+}
+
+.image-preview-full {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 8px;
 }
 
 @media (max-width: 600px) {
