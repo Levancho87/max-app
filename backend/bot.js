@@ -2,12 +2,40 @@ process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const API_BASE = 'https://platform-api2.max.ru';
+const FIREBASE_URL =
+  process.env.FIREBASE_URL ||
+  'https://sovet-druzei-default-rtdb.firebaseio.com';
 
 // Ссылка на твое мини-приложение (Layero)
 const WEB_APP_URL = 'https://max-app-backend.layero.app';
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function saveUser(userId, chatId, firstName) {
+  if (!userId || !chatId) return;
+
+  try {
+    const res = await fetch(`${FIREBASE_URL}/users/${userId}.json`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: String(userId),
+        chatId: String(chatId),
+        firstName: firstName || '',
+        updatedAt: Date.now(),
+      }),
+    });
+
+    if (!res.ok) {
+      console.error('[FIREBASE SAVE USER ERROR]', res.status);
+    } else {
+      console.log(`[FIREBASE] Сохранён user ${userId} → chat ${chatId}`);
+    }
+  } catch (error) {
+    console.error('[FIREBASE SAVE USER NETWORK ERROR]', error);
+  }
 }
 
 async function sendStartMessage(chatId) {
@@ -27,15 +55,15 @@ async function sendStartMessage(chatId) {
               buttons: [
                 [
                   {
-                    type: 'link', // Пока используем обычную ссылку
+                    type: 'link',
                     text: 'Открыть Совет Друзей',
-                    url: WEB_APP_URL
-                  }
-                ]
-              ]
-            }
-          }
-        ]
+                    url: WEB_APP_URL,
+                  },
+                ],
+              ],
+            },
+          },
+        ],
       }),
     });
 
@@ -58,7 +86,7 @@ async function pollUpdates() {
       if (marker) url.searchParams.set('marker', marker);
 
       const response = await fetch(url.toString(), {
-        headers: { 'Authorization': BOT_TOKEN },
+        headers: { Authorization: BOT_TOKEN },
       });
 
       const data = await response.json();
@@ -70,14 +98,25 @@ async function pollUpdates() {
         const text = update?.message?.body?.text;
         if (text !== '/start' && text !== 'start') continue;
 
-        // Ищем ID пользователя в отправителе или получателе
-        const chatId = update?.message?.recipient?.chat_id || update?.message?.sender?.user_id;
+        const chatId =
+          update?.message?.recipient?.chat_id ||
+          update?.message?.sender?.user_id;
+
+        const userId = update?.message?.sender?.user_id;
+        const firstName = update?.message?.sender?.first_name || '';
+
+        if (userId && chatId) {
+          await saveUser(userId, chatId, firstName);
+        }
+
         if (chatId) await sendStartMessage(chatId);
       }
+
       if (data.marker) marker = data.marker;
     } catch (error) {
       await sleep(1000);
     }
   }
 }
+
 pollUpdates();
