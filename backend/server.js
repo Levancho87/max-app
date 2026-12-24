@@ -17,6 +17,10 @@ const BOT_API_BASE = 'https://platform-api2.max.ru';
 
 const VOTE_DURATION_MS = 48 * 60 * 60 * 1000;
 
+const TOP_LIMIT = 100;
+const IMAGE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
@@ -103,6 +107,17 @@ async function fbPut(path, data) {
     throw new Error(`Firebase PUT ${path} failed: ${res.status} ${text}`);
   }
   return res.json();
+}
+
+async function fbDelete(path) {
+  const res = await fetch(`${FIREBASE_URL}/${path}.json`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`Firebase DELETE ${path} failed: ${res.status} ${text}`);
+  }
+  return true;
 }
 
 const isRealUserId = (value) => {
@@ -227,6 +242,45 @@ async function updateRateLimit(userId, today, currentCount) {
 }
 // ---------------------------------
 
+// --- ЧИСТКА СТАРЫХ КАРТИНОК ВНЕ ТОП-100 ---
+let lastCleanupCheck = 0;
+
+async function cleanupOldImages() {
+  const now = Date.now();
+  if (now - lastCleanupCheck < CLEANUP_INTERVAL_MS) return;
+  lastCleanupCheck = now;
+
+  try {
+    const raw = await fbGet('requests');
+    if (!raw) return;
+
+    const entries = Object.values(raw);
+    const score = (r) =>
+      (r.approve_votes || 0) +
+      (r.reject_votes || 0) +
+      (r.comments ? Object.keys(r.comments).length : 0) * 2;
+
+    const sorted = [...entries].sort((a, b) => score(b) - score(a));
+    const topIds = new Set(sorted.slice(0, TOP_LIMIT).map((r) => String(r.id)));
+
+    for (const r of entries) {
+      if (!r.imageUrl) continue;
+      if (topIds.has(String(r.id))) continue;
+
+      const createdAt = Number(r.id) || 0;
+      if (now - createdAt < IMAGE_TTL_MS) continue;
+
+      await fbDelete(`images/${r.id}`).catch(() => {});
+      r.imageUrl = null;
+      await fbPut(`requests/${r.id}`, r).catch(() => {});
+      console.log(`[CLEANUP] Удалено изображение у запроса ${r.id}`);
+    }
+  } catch (error) {
+    console.error('[CLEANUP] Ошибка:', error);
+  }
+}
+// ---------------------------------
+
 function normalizeForClient(raw) {
   if (!raw) return null;
 
@@ -254,6 +308,8 @@ app.get('/api/requests', async (req, res) => {
     const list = Object.values(raw).map(normalizeForClient);
     list.sort((a, b) => Number(b.id) - Number(a.id));
     res.json(list);
+
+    cleanupOldImages().catch(() => {});
   } catch (error) {
     console.error('GET /api/requests error:', error);
     res.status(500).json({ error: 'Не удалось загрузить запросы' });
@@ -330,6 +386,36 @@ app.get('/api/images/:id', async (req, res) => {
     res.status(500).send('Error');
   }
 });
+
+// Удаление запроса: POST /api/requests/:id/delete (DELETE оставлен для совместимости)
+async function deleteRequestHandler(req, res) {
+  try {
+    const id = req.params.id;
+    const raw = await fbGet(`requests/${id}`);
+    if (!raw) return res.status(404).json({ error: 'Заявка не найдена' });
+
+    const { userId } = req.body || {};
+
+    if (!isCreator(raw, userId)) {
+      return res.status(403).json({
+        error: 'Только автор запроса может удалить запрос',
+      });
+    }
+
+    if (raw.imageUrl) {
+      await fbDelete(`images/${id}`).catch(() => {});
+    }
+
+    await fbDelete(`requests/${id}`);
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('DELETE request error:', error);
+    res.status(500).json({ error: 'Не удалось удалить запрос' });
+  }
+}
+
+app.post('/api/requests/:id/delete', deleteRequestHandler);
+app.delete('/api/requests/:id', deleteRequestHandler);
 
 app.post('/api/requests/:id/vote', async (req, res) => {
   try {
@@ -429,7 +515,7 @@ app.post('/api/requests/:id/admin-link', async (req, res) => {
   }
 });
 
-app.delete('/api/requests/:id/admin-link', async (req, res) => {
+async function deleteAdminLinkHandler(req, res) {
   try {
     const id = req.params.id;
     const raw = await fbGet(`requests/${id}`);
@@ -448,7 +534,10 @@ app.delete('/api/requests/:id/admin-link', async (req, res) => {
     console.error('DELETE admin-link error:', error);
     res.status(500).json({ error: 'Не удалось удалить ссылку' });
   }
-});
+}
+
+app.post('/api/requests/:id/admin-link/delete', deleteAdminLinkHandler);
+app.delete('/api/requests/:id/admin-link', deleteAdminLinkHandler);
 
 app.post('/api/requests/:id/comments', async (req, res) => {
   try {
@@ -492,7 +581,7 @@ app.post('/api/requests/:id/comments', async (req, res) => {
   }
 });
 
-app.delete('/api/requests/:id/comments/:commentId', async (req, res) => {
+async function deleteCommentHandler(req, res) {
   try {
     const id = req.params.id;
     const raw = await fbGet(`requests/${id}`);
@@ -517,7 +606,10 @@ app.delete('/api/requests/:id/comments/:commentId', async (req, res) => {
     console.error('DELETE comment error:', error);
     res.status(500).json({ error: 'Не удалось удалить комментарий' });
   }
-});
+}
+
+app.post('/api/requests/:id/comments/:commentId/delete', deleteCommentHandler);
+app.delete('/api/requests/:id/comments/:commentId', deleteCommentHandler);
 
 app.use((err, req, res, next) => {
   if (err) {

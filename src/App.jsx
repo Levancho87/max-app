@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import imageCompression from 'browser-image-compression';
 import './App.css';
 
-const API_HOST = 'https://max-app-backend.layero.app';
+// same-origin: запросы идут на тот же домен, где открыто приложение
+const API_HOST = '';
 const API_URL = `${API_HOST}/api/requests`;
 
 function getNormalizedUrl(rawUrl) {
@@ -205,8 +206,8 @@ function App() {
 
   const handleDeleteComment = async (requestId, commentId) => {
     try {
-      const res = await fetch(`${API_URL}/${requestId}/comments/${commentId}`, {
-        method: 'DELETE',
+      const res = await fetch(`${API_URL}/${requestId}/comments/${commentId}/delete`, {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId }),
       });
@@ -224,8 +225,8 @@ function App() {
 
   const handleDeleteRequest = async (id) => {
     try {
-      const res = await fetch(`${API_URL}/${id}`, {
-        method: 'DELETE',
+      const res = await fetch(`${API_URL}/${id}/delete`, {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId }),
       });
@@ -274,8 +275,8 @@ function App() {
 
   const handleDeleteAdminLink = async (id) => {
     try {
-      const res = await fetch(`${API_URL}/${id}/admin-link`, {
-        method: 'DELETE',
+      const res = await fetch(`${API_URL}/${id}/admin-link/delete`, {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId }),
       });
@@ -488,9 +489,7 @@ function App() {
                     ? ''
                     : request.imageUrl.startsWith('http')
                       ? request.imageUrl
-                      : request.imageUrl.startsWith('/')
-                        ? `${API_HOST}${request.imageUrl}`
-                        : `${API_HOST}/uploads/${request.imageUrl}`;
+                      : `${API_HOST}${request.imageUrl}`;
 
                   const isFocused =
                     focusId && String(focusId) === String(request.id);
