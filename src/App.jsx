@@ -29,6 +29,15 @@ function saveReadCount(id, count) {
   }
 }
 
+function getFocusIdFromUrl() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('id') || null;
+  } catch {
+    return null;
+  }
+}
+
 function App() {
   const [requests, setRequests] = useState([]);
   const [screen, setScreen] = useState('home');
@@ -43,6 +52,7 @@ function App() {
   const [readCounts, setReadCounts] = useState({});
   const [previewImage, setPreviewImage] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [focusId, setFocusId] = useState(getFocusIdFromUrl);
 
   const loadRequests = async () => {
     try {
@@ -68,6 +78,46 @@ function App() {
     const timer = setInterval(loadRequests, 5000);
     return () => clearInterval(timer);
   }, []);
+
+  const clearFocus = () => {
+    setFocusId(null);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('id');
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleShare = async (request) => {
+    const shareUrl = `${window.location.origin}/?id=${request.id}`;
+    const shareText = `Посмотри мой запрос: ${request.title} — стоит ли покупать?`;
+
+    try {
+      if (window.WebApp?.shareMaxContent) {
+        await window.WebApp.shareMaxContent({
+          text: shareText,
+          link: shareUrl,
+        });
+        return;
+      }
+      if (window.WebApp?.shareContent) {
+        await window.WebApp.shareContent({
+          text: `${shareText}\n${shareUrl}`,
+        });
+        return;
+      }
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        alert('Ссылка скопирована. Отправь её друзьям!');
+        return;
+      }
+      window.prompt('Скопируй ссылку:', shareUrl);
+    } catch (error) {
+      console.error('Не удалось поделиться', error);
+    }
+  };
 
   const handleVote = async (id, type) => {
     try {
@@ -242,6 +292,10 @@ function App() {
     }
   };
 
+  const visibleRequests = focusId
+    ? requests.filter((r) => String(r.id) === String(focusId))
+    : requests;
+
   return (
     <main className="app">
       <div className="container">
@@ -261,11 +315,24 @@ function App() {
               Создать запрос
             </button>
 
-            {requests.length === 0 ? (
-              <p className="empty-state">Пока нет запросов</p>
+            {focusId && (
+              <button
+                className="secondary-button"
+                type="button"
+                onClick={clearFocus}
+                style={{ marginTop: 12 }}
+              >
+                Показать все запросы
+              </button>
+            )}
+
+            {visibleRequests.length === 0 ? (
+              <p className="empty-state">
+                {focusId ? 'Запрос не найден' : 'Пока нет запросов'}
+              </p>
             ) : (
               <ul className="request-list">
-                {requests.map((request) => {
+                {visibleRequests.map((request) => {
                   const isRealUser =
                     String(userId).trim().toLowerCase() !== 'guest';
                   const isRealCreator =
@@ -295,8 +362,19 @@ function App() {
                         ? `${API_HOST}${request.imageUrl}`
                         : `${API_HOST}/uploads/${request.imageUrl}`;
 
+                  const isFocused =
+                    focusId && String(focusId) === String(request.id);
+
                   return (
-                    <li className="request-card" key={request.id}>
+                    <li
+                      className="request-card"
+                      key={request.id}
+                      style={
+                        isFocused
+                          ? { borderColor: '#8fb0ff', boxShadow: '0 0 0 1px #8fb0ff' }
+                          : undefined
+                      }
+                    >
                       <div className="request-main">
                         {request.imageUrl && (
                           <img
@@ -359,6 +437,15 @@ function App() {
                             {unread}
                           </span>
                         )}
+                      </button>
+
+                      <button
+                        className="secondary-button"
+                        type="button"
+                        onClick={() => handleShare(request)}
+                        style={{ marginTop: 8 }}
+                      >
+                        Поделиться
                       </button>
 
                       {openComments[request.id] && (
