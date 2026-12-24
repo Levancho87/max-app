@@ -53,6 +53,8 @@ function App() {
   const [previewImage, setPreviewImage] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [focusId, setFocusId] = useState(getFocusIdFromUrl);
+  const [activeTab, setActiveTab] = useState('fresh');
+  const [visibleCount, setVisibleCount] = useState(10);
 
   const loadRequests = async () => {
     try {
@@ -304,9 +306,48 @@ function App() {
     }
   };
 
+  const isRealUser = String(userId).trim().toLowerCase() !== 'guest';
+
+  const sortedFiltered = (() => {
+    if (focusId) {
+      return requests.filter((r) => String(r.id) === String(focusId));
+    }
+
+    let list = [...requests];
+
+    if (activeTab === 'mine') {
+      list = list.filter(
+        (r) => isRealUser && String(r.creatorId) === String(userId),
+      );
+      list.sort((a, b) => Number(b.id) - Number(a.id));
+    } else if (activeTab === 'top') {
+      const score = (r) =>
+        (r.approve_votes || 0) +
+        (r.reject_votes || 0) +
+        (r.comments ? r.comments.length : 0) * 2;
+
+      list.sort((a, b) => {
+        const diff = score(b) - score(a);
+        if (diff !== 0) return diff;
+        return Number(b.id) - Number(a.id);
+      });
+    } else {
+      list.sort((a, b) => Number(b.id) - Number(a.id));
+    }
+
+    return list;
+  })();
+
   const visibleRequests = focusId
-    ? requests.filter((r) => String(r.id) === String(focusId))
-    : requests;
+    ? sortedFiltered
+    : sortedFiltered.slice(0, visibleCount);
+
+  const hasMore = !focusId && sortedFiltered.length > visibleCount;
+
+  const setTab = (tab) => {
+    setActiveTab(tab);
+    setVisibleCount(10);
+  };
 
   return (
     <main className="app">
@@ -338,22 +379,61 @@ function App() {
               </button>
             )}
 
+            {!focusId && (
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 8,
+                  marginTop: 12,
+                }}
+              >
+                {[
+                  { key: 'fresh', label: 'Свежие' },
+                  { key: 'top', label: 'Топ' },
+                  { key: 'mine', label: 'Мои' },
+                ].map((tab) => {
+                  const active = activeTab === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setTab(tab.key)}
+                      style={{
+                        flex: 1,
+                        minHeight: 40,
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        border: '1px solid #45454f',
+                        background: active ? '#4d5e91' : '#34343f',
+                        color: '#ffffff',
+                        fontSize: 14,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {visibleRequests.length === 0 ? (
               <p className="empty-state">
-                {focusId ? 'Запрос не найден' : 'Пока нет запросов'}
+                {focusId
+                  ? 'Запрос не найден'
+                  : activeTab === 'mine' && !isRealUser
+                    ? 'Откройте приложение через MAX, чтобы увидеть свои запросы'
+                    : 'Пока нет запросов'}
               </p>
             ) : (
               <ul className="request-list">
                 {visibleRequests.map((request) => {
-                  const isRealUser =
-                    String(userId).trim().toLowerCase() !== 'guest';
-                  const isRealCreator =
-                    request.creatorId !== null &&
-                    request.creatorId !== undefined &&
-                    String(request.creatorId).trim().toLowerCase() !== 'guest';
                   const isCreator =
                     isRealUser &&
-                    isRealCreator &&
+                    request.creatorId !== null &&
+                    request.creatorId !== undefined &&
+                    String(request.creatorId).trim().toLowerCase() !== 'guest' &&
                     String(userId).trim() === String(request.creatorId).trim();
 
                   const comments = request.comments || [];
@@ -583,6 +663,17 @@ function App() {
                   );
                 })}
               </ul>
+            )}
+
+            {hasMore && (
+              <button
+                className="secondary-button"
+                type="button"
+                onClick={() => setVisibleCount((v) => v + 10)}
+                style={{ marginTop: 12 }}
+              >
+                Показать ещё
+              </button>
             )}
           </>
         ) : (
