@@ -722,6 +722,7 @@ function App() {
                                 type="text"
                                 placeholder="Ссылка для участников"
                                 value={adminLinkInput[request.id] || ''}
+                                maxLength={500}
                                 onChange={(e) =>
                                   setAdminLinkInput((prev) => ({
                                     ...prev,
@@ -781,6 +782,7 @@ function App() {
                               type="text"
                               placeholder="Ваш комментарий"
                               value={commentText[request.id] || ''}
+                              maxLength={500}
                               onChange={(e) =>
                                 setCommentText((prev) => ({
                                   ...prev,
@@ -827,6 +829,7 @@ function App() {
               <input
                 type="text"
                 value={title}
+                maxLength={100}
                 onChange={(e) => setTitle(e.target.value)}
                 required
               />
@@ -837,7 +840,7 @@ function App() {
               <input
                 type="number"
                 value={price}
-                onChange={(e) => setPrice(e.target.value)}
+                onChange={(e) => setPrice(e.target.value.slice(0, 20))}
               />
             </label>
 
