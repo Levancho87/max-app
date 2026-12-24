@@ -27,6 +27,17 @@ const MAX_TITLE_LENGTH = 100;
 const MAX_PRICE_LENGTH = 20;
 const MAX_COMMENT_LENGTH = 500;
 
+// Админы/модеры: список ID из переменной окружения ADMIN_IDS через запятую
+const ADMIN_IDS = (process.env.ADMIN_IDS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+const isAdmin = (userId) =>
+  userId !== undefined &&
+  userId !== null &&
+  ADMIN_IDS.includes(String(userId).trim());
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
@@ -137,6 +148,9 @@ const isCreator = (request, userId) =>
   isRealUserId(request.creatorId) &&
   String(userId).trim() === String(request.creatorId).trim();
 
+const isCreatorOrAdmin = (request, userId) =>
+  isCreator(request, userId) || isAdmin(userId);
+
 // --- УВЕДОМЛЕНИЯ В MAX ---
 const NOTIFY_COOLDOWN_MS = 60 * 1000;
 
@@ -202,6 +216,10 @@ function todayString() {
 }
 
 async function checkRateLimit(userId) {
+  if (isAdmin(userId)) {
+    return { allowed: true, today: null, currentCount: 0, isAdmin: true };
+  }
+
   if (!isRealUserId(userId)) {
     return { allowed: true, today: null, currentCount: 0 };
   }
@@ -237,6 +255,7 @@ async function checkRateLimit(userId) {
 }
 
 async function updateRateLimit(userId, today, currentCount) {
+  if (isAdmin(userId)) return;
   if (!isRealUserId(userId) || !today) return;
 
   const key = String(userId).trim();
@@ -250,6 +269,10 @@ async function updateRateLimit(userId, today, currentCount) {
 
 // --- АНТИСПАМ КОММЕНТАРИЕВ ---
 async function checkCommentCooldown(userId) {
+  if (isAdmin(userId)) {
+    return { allowed: true };
+  }
+
   if (!isRealUserId(userId)) {
     return { allowed: true };
   }
@@ -270,6 +293,7 @@ async function checkCommentCooldown(userId) {
 }
 
 async function markCommentTime(userId) {
+  if (isAdmin(userId)) return;
   if (!isRealUserId(userId)) return;
   const key = String(userId).trim();
   await fbPut(`rateLimits/comment_${key}`, { at: Date.now() }).catch(() => {});
@@ -315,7 +339,7 @@ async function cleanupOldImages() {
 }
 // ---------------------------------
 
-function normalizeForClient(raw) {
+function normalizeForClient(raw, viewerId) {
   if (!raw) return null;
 
   const comments = raw.comments ? Object.values(raw.comments) : [];
@@ -331,15 +355,19 @@ function normalizeForClient(raw) {
     reject_votes: raw.reject_votes ?? 0,
     adminLink: raw.adminLink ?? null,
     deadlineAt: raw.deadlineAt ?? null,
+    highlight: raw.highlight ?? null,
     comments,
+    canManage: isCreatorOrAdmin(raw, viewerId),
   };
 }
 
 app.get('/api/requests', async (req, res) => {
   try {
+    const viewerId = req.query.userId ? String(req.query.userId) : null;
+
     const raw = await fbGet('requests');
     if (!raw) return res.json([]);
-    const list = Object.values(raw).map(normalizeForClient);
+    const list = Object.values(raw).map((r) => normalizeForClient(r, viewerId));
     list.sort((a, b) => Number(b.id) - Number(a.id));
     res.json(list);
 
@@ -399,14 +427,17 @@ app.post('/api/requests', upload.single('image'), async (req, res) => {
       reject_votes: 0,
       adminLink: null,
       deadlineAt: Date.now() + VOTE_DURATION_MS,
+      highlight: null,
       voters: {},
       comments: {},
     };
 
     await fbPut(`requests/${id}`, rawRequest);
-    await updateRateLimit(creatorId, rate.today, rate.currentCount);
+    if (!rate.isAdmin) {
+      await updateRateLimit(creatorId, rate.today, rate.currentCount);
+    }
 
-    res.status(201).json(normalizeForClient(rawRequest));
+    res.status(201).json(normalizeForClient(rawRequest, creatorId));
   } catch (error) {
     console.error('POST /api/requests error:', error);
     res.status(500).json({ error: 'Не удалось создать запрос' });
@@ -443,9 +474,9 @@ async function deleteRequestHandler(req, res) {
 
     const { userId } = req.body || {};
 
-    if (!isCreator(raw, userId)) {
+    if (!isCreatorOrAdmin(raw, userId)) {
       return res.status(403).json({
-        error: 'Только автор запроса может удалить запрос',
+        error: 'Только автор запроса или модератор может удалить запрос',
       });
     }
 
@@ -463,6 +494,33 @@ async function deleteRequestHandler(req, res) {
 
 app.post('/api/requests/:id/delete', deleteRequestHandler);
 app.delete('/api/requests/:id', deleteRequestHandler);
+
+app.post('/api/requests/:id/highlight', async (req, res) => {
+  try {
+    const id = req.params.id;
+    const raw = await fbGet(`requests/${id}`);
+    if (!raw) return res.status(404).json({ error: 'Заявка не найдена' });
+
+    const { color, userId } = req.body || {};
+
+    if (!isCreatorOrAdmin(raw, userId)) {
+      return res.status(403).json({ error: 'Доступ запрещён' });
+    }
+
+    if (color === null || color === '' || color === undefined) {
+      raw.highlight = null;
+    } else {
+      const c = String(color).trim().slice(0, 30);
+      raw.highlight = c || null;
+    }
+
+    await fbPut(`requests/${id}`, raw);
+    res.json(normalizeForClient(raw, userId));
+  } catch (error) {
+    console.error('POST highlight error:', error);
+    res.status(500).json({ error: 'Не удалось сохранить выделение' });
+  }
+});
 
 app.post('/api/requests/:id/vote', async (req, res) => {
   try {
@@ -513,7 +571,7 @@ app.post('/api/requests/:id/vote', async (req, res) => {
       ).catch(() => {});
     }
 
-    res.json(normalizeForClient(raw));
+    res.json(normalizeForClient(raw, userId));
   } catch (error) {
     console.error('POST vote error:', error);
     res.status(500).json({ error: 'Не удалось проголосовать' });
@@ -528,7 +586,7 @@ app.post('/api/requests/:id/admin-link', async (req, res) => {
 
     const { link, userId } = req.body || {};
 
-    if (!isCreator(raw, userId)) {
+    if (!isCreatorOrAdmin(raw, userId)) {
       return res.status(403).json({ error: 'Доступ запрещён' });
     }
 
@@ -537,7 +595,7 @@ app.post('/api/requests/:id/admin-link', async (req, res) => {
     if (!normalized) {
       raw.adminLink = null;
       await fbPut(`requests/${id}`, raw);
-      return res.json(normalizeForClient(raw));
+      return res.json(normalizeForClient(raw, userId));
     }
 
     if (!/^https?:\/\//i.test(normalized)) {
@@ -555,7 +613,7 @@ app.post('/api/requests/:id/admin-link', async (req, res) => {
 
     raw.adminLink = normalized;
     await fbPut(`requests/${id}`, raw);
-    res.json(normalizeForClient(raw));
+    res.json(normalizeForClient(raw, userId));
   } catch (error) {
     console.error('POST admin-link error:', error);
     res.status(500).json({ error: 'Не удалось сохранить ссылку' });
@@ -570,13 +628,13 @@ async function deleteAdminLinkHandler(req, res) {
 
     const { userId } = req.body || {};
 
-    if (!isCreator(raw, userId)) {
+    if (!isCreatorOrAdmin(raw, userId)) {
       return res.status(403).json({ error: 'Доступ запрещён' });
     }
 
     raw.adminLink = null;
     await fbPut(`requests/${id}`, raw);
-    res.json(normalizeForClient(raw));
+    res.json(normalizeForClient(raw, userId));
   } catch (error) {
     console.error('DELETE admin-link error:', error);
     res.status(500).json({ error: 'Не удалось удалить ссылку' });
@@ -633,7 +691,7 @@ app.post('/api/requests/:id/comments', async (req, res) => {
       ).catch(() => {});
     }
 
-    res.status(201).json(normalizeForClient(raw));
+    res.status(201).json(normalizeForClient(raw, userId));
   } catch (error) {
     console.error('POST comment error:', error);
     res.status(500).json({ error: 'Не удалось добавить комментарий' });
@@ -648,7 +706,7 @@ async function deleteCommentHandler(req, res) {
 
     const { userId } = req.body || {};
 
-    if (!isCreator(raw, userId)) {
+    if (!isCreatorOrAdmin(raw, userId)) {
       return res.status(403).json({ error: 'Доступ запрещён' });
     }
 
@@ -660,7 +718,7 @@ async function deleteCommentHandler(req, res) {
 
     delete raw.comments[req.params.commentId];
     await fbPut(`requests/${id}`, raw);
-    res.json(normalizeForClient(raw));
+    res.json(normalizeForClient(raw, userId));
   } catch (error) {
     console.error('DELETE comment error:', error);
     res.status(500).json({ error: 'Не удалось удалить комментарий' });
@@ -683,5 +741,10 @@ app.listen(PORT, () => {
   console.log(`API server is running on port ${PORT}`);
   console.log(
     BOT_TOKEN ? 'BOT_TOKEN is set — уведомления включены' : 'BOT_TOKEN is NOT set — уведомления отключены',
+  );
+  console.log(
+    ADMIN_IDS.length
+      ? `ADMIN_IDS загружены: ${ADMIN_IDS.join(', ')}`
+      : 'ADMIN_IDS пуст — админов нет',
   );
 });

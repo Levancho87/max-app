@@ -1,10 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import imageCompression from 'browser-image-compression';
 import './App.css';
 
-// same-origin: запросы идут на тот же домен, где открыто приложение
 const API_HOST = '';
 const API_URL = `${API_HOST}/api/requests`;
+
+const HIGHLIGHT_COLORS = [
+  { value: '#ffd54f', label: 'Золотой' },
+  { value: '#66bb6a', label: 'Зелёный' },
+  { value: '#64b5f6', label: 'Синий' },
+  { value: '#ba68c8', label: 'Фиолетовый' },
+  { value: '#ef5350', label: 'Красный' },
+];
 
 function getNormalizedUrl(rawUrl) {
   if (!rawUrl) return '';
@@ -58,6 +65,7 @@ function App() {
   const [screen, setScreen] = useState('home');
   const [userName, setUserName] = useState('Гость');
   const [userId, setUserId] = useState('guest');
+  const userIdRef = useRef('guest');
   const [title, setTitle] = useState('');
   const [price, setPrice] = useState('');
   const [imageFile, setImageFile] = useState(null);
@@ -74,7 +82,9 @@ function App() {
 
   const loadRequests = async () => {
     try {
-      const res = await fetch(API_URL);
+      const res = await fetch(
+        `${API_URL}?userId=${encodeURIComponent(userIdRef.current)}`,
+      );
       if (!res.ok) return;
       const data = await res.json();
       setRequests(Array.isArray(data) ? data : []);
@@ -89,7 +99,9 @@ function App() {
     const user = window.WebApp?.initDataUnsafe?.user;
     if (user) {
       setUserName(user.first_name || 'Гость');
-      setUserId(user.id ?? user.user_id ?? 'guest');
+      const id = user.id ?? user.user_id ?? 'guest';
+      setUserId(id);
+      userIdRef.current = id;
     }
 
     loadRequests();
@@ -154,7 +166,7 @@ function App() {
       const res = await fetch(`${API_URL}/${id}/vote`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type, userId }),
+        body: JSON.stringify({ type, userId: userIdRef.current }),
       });
 
       if (!res.ok) {
@@ -188,7 +200,11 @@ function App() {
       const res = await fetch(`${API_URL}/${id}/comments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, author: userName, userId }),
+        body: JSON.stringify({
+          text,
+          author: userName,
+          userId: userIdRef.current,
+        }),
       });
 
       if (!res.ok) {
@@ -206,14 +222,17 @@ function App() {
 
   const handleDeleteComment = async (requestId, commentId) => {
     try {
-      const res = await fetch(`${API_URL}/${requestId}/comments/${commentId}/delete`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId }),
-      });
+      const res = await fetch(
+        `${API_URL}/${requestId}/comments/${commentId}/delete`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: userIdRef.current }),
+        },
+      );
 
       if (res.status === 403) {
-        alert('Только автор запроса может удалить комментарий');
+        alert('Только автор запроса или модератор может удалить комментарий');
         return;
       }
 
@@ -228,7 +247,7 @@ function App() {
       const res = await fetch(`${API_URL}/${id}/delete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId }),
+        body: JSON.stringify({ userId: userIdRef.current }),
       });
 
       if (!res.ok) {
@@ -245,6 +264,26 @@ function App() {
     }
   };
 
+  const handleHighlight = async (id, color) => {
+    try {
+      const res = await fetch(`${API_URL}/${id}/highlight`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ color, userId: userIdRef.current }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || 'Не удалось сохранить выделение');
+        return;
+      }
+
+      await loadRequests();
+    } catch (error) {
+      console.error('Не удалось сохранить выделение', error);
+    }
+  };
+
   const handleSaveAdminLink = async (id) => {
     const link = (adminLinkInput[id] || '').trim();
     if (!link) return;
@@ -253,11 +292,11 @@ function App() {
       const res = await fetch(`${API_URL}/${id}/admin-link`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ link, userId }),
+        body: JSON.stringify({ link, userId: userIdRef.current }),
       });
 
       if (res.status === 403) {
-        alert('Только автор запроса может изменить ссылку');
+        alert('Только автор запроса или модератор может изменить ссылку');
         return;
       }
 
@@ -278,11 +317,11 @@ function App() {
       const res = await fetch(`${API_URL}/${id}/admin-link/delete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId }),
+        body: JSON.stringify({ userId: userIdRef.current }),
       });
 
       if (res.status === 403) {
-        alert('Только автор запроса может удалить ссылку');
+        alert('Только автор запроса или модератор может удалить ссылку');
         return;
       }
 
@@ -303,7 +342,7 @@ function App() {
       const formData = new FormData();
       formData.append('title', title.trim());
       formData.append('price', price.trim());
-      formData.append('creatorId', String(userId));
+      formData.append('creatorId', String(userIdRef.current));
 
       if (imageFile) {
         const compressed = await imageCompression(imageFile, {
@@ -468,12 +507,7 @@ function App() {
             ) : (
               <ul className="request-list">
                 {visibleRequests.map((request) => {
-                  const isCreator =
-                    isRealUser &&
-                    request.creatorId !== null &&
-                    request.creatorId !== undefined &&
-                    String(request.creatorId).trim().toLowerCase() !== 'guest' &&
-                    String(userId).trim() === String(request.creatorId).trim();
+                  const canManage = Boolean(request.canManage);
 
                   const comments = request.comments || [];
                   const normalizedAdminLink = getNormalizedUrl(request.adminLink);
@@ -505,18 +539,26 @@ function App() {
                   const deadlineAt = request.deadlineAt || null;
                   const isExpired = deadlineAt ? Date.now() > deadlineAt : false;
 
+                  const highlightColor = request.highlight || null;
+
                   return (
                     <li
                       className="request-card"
                       key={request.id}
-                      style={
-                        isFocused
+                      style={{
+                        ...(highlightColor
+                          ? {
+                              borderColor: highlightColor,
+                              boxShadow: `0 0 0 1px ${highlightColor}`,
+                            }
+                          : {}),
+                        ...(isFocused
                           ? {
                               borderColor: '#8fb0ff',
                               boxShadow: '0 0 0 1px #8fb0ff',
                             }
-                          : undefined
-                      }
+                          : {}),
+                      }}
                     >
                       <div className="request-main">
                         {request.imageUrl && (
@@ -536,6 +578,18 @@ function App() {
                           )}
                         </div>
                       </div>
+
+                      {highlightColor && (
+                        <div
+                          style={{
+                            fontSize: 11,
+                            color: highlightColor,
+                            fontWeight: 600,
+                          }}
+                        >
+                          ★ Выделено модератором
+                        </div>
+                      )}
 
                       {deadlineAt && (
                         <div
@@ -655,7 +709,59 @@ function App() {
                         Поделиться
                       </button>
 
-                      {isCreator && confirmDeleteId === request.id && (
+                      {canManage && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            marginTop: 8,
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <span style={{ fontSize: 12, color: '#b8b8c4' }}>
+                            Выделить:
+                          </span>
+                          {HIGHLIGHT_COLORS.map((c) => (
+                            <button
+                              key={c.value}
+                              type="button"
+                              title={c.label}
+                              onClick={() => handleHighlight(request.id, c.value)}
+                              style={{
+                                width: 26,
+                                height: 26,
+                                borderRadius: 13,
+                                background: c.value,
+                                border:
+                                  highlightColor === c.value
+                                    ? '2px solid #ffffff'
+                                    : '1px solid #555',
+                                cursor: 'pointer',
+                              }}
+                            />
+                          ))}
+                          {highlightColor && (
+                            <button
+                              type="button"
+                              onClick={() => handleHighlight(request.id, null)}
+                              style={{
+                                fontSize: 12,
+                                padding: '4px 8px',
+                                borderRadius: 6,
+                                border: '1px solid #45454f',
+                                background: '#34343f',
+                                color: '#fff',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              Снять
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {canManage && confirmDeleteId === request.id && (
                         <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
                           <button
                             className="delete-button"
@@ -676,7 +782,7 @@ function App() {
                         </div>
                       )}
 
-                      {isCreator && confirmDeleteId !== request.id && (
+                      {canManage && confirmDeleteId !== request.id && (
                         <button
                           className="delete-button"
                           type="button"
@@ -702,7 +808,7 @@ function App() {
                               >
                                 {request.adminLink}
                               </a>
-                              {isCreator && (
+                              {canManage && (
                                 <button
                                   className="delete-button"
                                   type="button"
@@ -716,7 +822,7 @@ function App() {
                             </div>
                           )}
 
-                          {isCreator && (
+                          {canManage && (
                             <div className="admin-link-form">
                               <input
                                 type="text"
@@ -758,7 +864,7 @@ function App() {
                                       {comment.text}
                                     </p>
                                   </div>
-                                  {isCreator && (
+                                  {canManage && (
                                     <button
                                       className="delete-button"
                                       type="button"
