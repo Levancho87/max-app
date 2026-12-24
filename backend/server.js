@@ -3,6 +3,7 @@ process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 const express = require('express');
 const cors = require('cors');
 const multer = require('multer');
+const admin = require('firebase-admin');
 
 const app = express();
 app.use(cors());
@@ -102,40 +103,57 @@ const censorText = (text) => {
 };
 // ---------------------------------
 
-let nextCommentId = Date.now();
+// --- FIREBASE ADMIN SDK ---
+let firebaseDb = null;
+
+function getFirebaseDb() {
+  if (firebaseDb) return firebaseDb;
+
+  const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
+  if (!raw) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT is not set');
+  }
+
+  let serviceAccount;
+  try {
+    serviceAccount = JSON.parse(raw);
+  } catch (e) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT is not valid JSON');
+  }
+
+  if (serviceAccount.private_key) {
+    serviceAccount.private_key = serviceAccount.private_key.replace(
+      /\\n/g,
+      '\n',
+    );
+  }
+
+  admin.initializeApp({
+    credential: admin.credential.cert(serviceAccount),
+    databaseURL: FIREBASE_URL,
+  });
+
+  firebaseDb = admin.database();
+  return firebaseDb;
+}
 
 async function fbGet(path) {
-  const res = await fetch(`${FIREBASE_URL}/${path}.json`);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(`Firebase GET ${path} failed: ${res.status} ${text}`);
-  }
-  return res.json();
+  const snapshot = await getFirebaseDb().ref(path).get();
+  return snapshot.exists() ? snapshot.val() : null;
 }
 
 async function fbPut(path, data) {
-  const res = await fetch(`${FIREBASE_URL}/${path}.json`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(`Firebase PUT ${path} failed: ${res.status} ${text}`);
-  }
-  return res.json();
+  await getFirebaseDb().ref(path).set(data);
+  return data;
 }
 
 async function fbDelete(path) {
-  const res = await fetch(`${FIREBASE_URL}/${path}.json`, {
-    method: 'DELETE',
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(`Firebase DELETE ${path} failed: ${res.status} ${text}`);
-  }
+  await getFirebaseDb().ref(path).remove();
   return true;
 }
+// ---------------------------------
+
+let nextCommentId = Date.now();
 
 const isRealUserId = (value) => {
   if (value === undefined || value === null) return false;
