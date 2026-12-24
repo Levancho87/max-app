@@ -38,6 +38,20 @@ function getFocusIdFromUrl() {
   }
 }
 
+function formatTimeLeft(deadlineAt) {
+  const ms = deadlineAt - Date.now();
+  if (ms <= 0) return 'Голосование завершено';
+  const totalMinutes = Math.floor(ms / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours >= 24) {
+    const days = Math.floor(hours / 24);
+    return `Осталось ${days} д ${hours % 24} ч`;
+  }
+  if (hours > 0) return `Осталось ${hours} ч ${minutes} мин`;
+  return `Осталось ${minutes} мин`;
+}
+
 function App() {
   const [requests, setRequests] = useState([]);
   const [screen, setScreen] = useState('home');
@@ -141,8 +155,9 @@ function App() {
         body: JSON.stringify({ type, userId }),
       });
 
-      if (res.status === 400) {
-        alert('Вы уже голосовали!');
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || 'Не удалось проголосовать');
         return;
       }
 
@@ -457,6 +472,17 @@ function App() {
                   const isFocused =
                     focusId && String(focusId) === String(request.id);
 
+                  const approveVotes = request.approve_votes || 0;
+                  const rejectVotes = request.reject_votes || 0;
+                  const totalVotes = approveVotes + rejectVotes;
+                  const approvePercent = totalVotes
+                    ? Math.round((approveVotes / totalVotes) * 100)
+                    : 0;
+                  const rejectPercent = totalVotes ? 100 - approvePercent : 0;
+
+                  const deadlineAt = request.deadlineAt || null;
+                  const isExpired = deadlineAt ? Date.now() > deadlineAt : false;
+
                   return (
                     <li
                       className="request-card"
@@ -489,22 +515,86 @@ function App() {
                         </div>
                       </div>
 
+                      {deadlineAt && (
+                        <div
+                          style={{
+                            fontSize: 12,
+                            textAlign: 'right',
+                            color: isExpired ? '#ff8a80' : '#b8b8c4',
+                            marginTop: -4,
+                          }}
+                        >
+                          {formatTimeLeft(deadlineAt)}
+                        </div>
+                      )}
+
                       <div className="vote-row">
                         <button
                           className="vote-button vote-approve"
                           type="button"
+                          disabled={isExpired}
                           onClick={() => handleVote(request.id, 'approve')}
+                          style={
+                            isExpired
+                              ? { opacity: 0.55, cursor: 'default' }
+                              : undefined
+                          }
                         >
-                          👍 {request.approve_votes}
+                          👍 {approveVotes}
                         </button>
                         <button
                           className="vote-button vote-reject"
                           type="button"
+                          disabled={isExpired}
                           onClick={() => handleVote(request.id, 'reject')}
+                          style={
+                            isExpired
+                              ? { opacity: 0.55, cursor: 'default' }
+                              : undefined
+                          }
                         >
-                          👎 {request.reject_votes}
+                          👎 {rejectVotes}
                         </button>
                       </div>
+
+                      {totalVotes > 0 && (
+                        <div>
+                          <div
+                            style={{
+                              display: 'flex',
+                              height: 10,
+                              borderRadius: 5,
+                              overflow: 'hidden',
+                              background: '#383843',
+                            }}
+                          >
+                            <div
+                              style={{
+                                width: `${approvePercent}%`,
+                                background: '#388e3c',
+                              }}
+                            />
+                            <div
+                              style={{
+                                width: `${rejectPercent}%`,
+                                background: '#d32f2f',
+                              }}
+                            />
+                          </div>
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              fontSize: 12,
+                              color: '#b8b8c4',
+                              marginTop: 4,
+                            }}
+                          >
+                            <span>👍 {approvePercent}%</span>
+                            <span>👎 {rejectPercent}%</span>
+                          </div>
+                        </div>
+                      )}
 
                       <button
                         className="secondary-button"
