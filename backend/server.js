@@ -21,6 +21,12 @@ const TOP_LIMIT = 100;
 const IMAGE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 
+const COMMENT_COOLDOWN_MS = 5000;
+
+const MAX_TITLE_LENGTH = 100;
+const MAX_PRICE_LENGTH = 20;
+const MAX_COMMENT_LENGTH = 500;
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
@@ -242,6 +248,34 @@ async function updateRateLimit(userId, today, currentCount) {
 }
 // ---------------------------------
 
+// --- АНТИСПАМ КОММЕНТАРИЕВ ---
+async function checkCommentCooldown(userId) {
+  if (!isRealUserId(userId)) {
+    return { allowed: true };
+  }
+
+  const key = String(userId).trim();
+  const last = await fbGet(`rateLimits/comment_${key}`).catch(() => null);
+  const now = Date.now();
+
+  if (last && now - Number(last.at || 0) < COMMENT_COOLDOWN_MS) {
+    const waitSec = Math.ceil((COMMENT_COOLDOWN_MS - (now - last.at)) / 1000);
+    return {
+      allowed: false,
+      error: `Слишком часто. Подождите ${waitSec} сек.`,
+    };
+  }
+
+  return { allowed: true };
+}
+
+async function markCommentTime(userId) {
+  if (!isRealUserId(userId)) return;
+  const key = String(userId).trim();
+  await fbPut(`rateLimits/comment_${key}`, { at: Date.now() }).catch(() => {});
+}
+// ---------------------------------
+
 // --- ЧИСТКА СТАРЫХ КАРТИНОК ВНЕ ТОП-100 ---
 let lastCleanupCheck = 0;
 
@@ -324,6 +358,20 @@ app.post('/api/requests', upload.single('image'), async (req, res) => {
       return res.status(400).json({ error: 'Не указано название' });
     }
 
+    const rawTitle = String(title).trim();
+    if (rawTitle.length > MAX_TITLE_LENGTH) {
+      return res.status(400).json({
+        error: `Название слишком длинное (макс. ${MAX_TITLE_LENGTH} символов)`,
+      });
+    }
+
+    const rawPrice = price !== undefined ? String(price).trim() : '';
+    if (rawPrice.length > MAX_PRICE_LENGTH) {
+      return res.status(400).json({
+        error: `Слишком длинное значение цены (макс. ${MAX_PRICE_LENGTH} символов)`,
+      });
+    }
+
     const rate = await checkRateLimit(creatorId);
     if (!rate.allowed) {
       return res.status(429).json({ error: rate.error });
@@ -344,8 +392,8 @@ app.post('/api/requests', upload.single('image'), async (req, res) => {
     const rawRequest = {
       id,
       creatorId: isRealUserId(creatorId) ? String(creatorId).trim() : null,
-      title: censorText(String(title).trim()),
-      price: price !== undefined ? String(price).trim() : '',
+      title: censorText(rawTitle),
+      price: rawPrice,
       imageUrl,
       approve_votes: 0,
       reject_votes: 0,
@@ -387,7 +435,6 @@ app.get('/api/images/:id', async (req, res) => {
   }
 });
 
-// Удаление запроса: POST /api/requests/:id/delete (DELETE оставлен для совместимости)
 async function deleteRequestHandler(req, res) {
   try {
     const id = req.params.id;
@@ -552,6 +599,17 @@ app.post('/api/requests/:id/comments', async (req, res) => {
       return res.status(400).json({ error: 'Пустой комментарий' });
     }
 
+    if (trimmed.length > MAX_COMMENT_LENGTH) {
+      return res.status(400).json({
+        error: `Комментарий слишком длинный (макс. ${MAX_COMMENT_LENGTH} символов)`,
+      });
+    }
+
+    const cooldown = await checkCommentCooldown(userId);
+    if (!cooldown.allowed) {
+      return res.status(429).json({ error: cooldown.error });
+    }
+
     const commentId = nextCommentId++;
     raw.comments = raw.comments || {};
     raw.comments[commentId] = {
@@ -561,6 +619,7 @@ app.post('/api/requests/:id/comments', async (req, res) => {
     };
 
     await fbPut(`requests/${id}`, raw);
+    await markCommentTime(userId);
 
     if (
       isRealUserId(raw.creatorId) &&
