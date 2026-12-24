@@ -92,31 +92,43 @@ function App() {
 
   const handleShare = async (request) => {
     const shareUrl = `${window.location.origin}/?id=${request.id}`;
-    const shareText = `Посмотри мой запрос: ${request.title} — стоит ли покупать?`;
+    const shareText = `Посмотри мой запрос: ${request.title} — стоит ли покупать?\n${shareUrl}`;
+    const isMax = Boolean(
+      window.WebApp?.initData || window.WebApp?.initDataUnsafe?.user,
+    );
 
     try {
-      if (window.WebApp?.shareMaxContent) {
+      if (isMax && window.WebApp?.shareMaxContent) {
         await window.WebApp.shareMaxContent({
           text: shareText,
           link: shareUrl,
+          url: shareUrl,
         });
         return;
       }
-      if (window.WebApp?.shareContent) {
+      if (isMax && window.WebApp?.shareContent) {
         await window.WebApp.shareContent({
-          text: `${shareText}\n${shareUrl}`,
+          text: shareText,
+          link: shareUrl,
+          url: shareUrl,
         });
         return;
       }
+    } catch (error) {
+      console.error('MAX share failed, fallback to copy', error);
+    }
+
+    try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(shareUrl);
-        alert('Ссылка скопирована. Отправь её друзьям!');
+        alert(`Ссылка скопирована:\n${shareUrl}`);
         return;
       }
-      window.prompt('Скопируй ссылку:', shareUrl);
     } catch (error) {
-      console.error('Не удалось поделиться', error);
+      console.error('Clipboard failed', error);
     }
+
+    window.prompt('Скопируй ссылку и отправь другу:', shareUrl);
   };
 
   const handleVote = async (id, type) => {
@@ -371,7 +383,10 @@ function App() {
                       key={request.id}
                       style={
                         isFocused
-                          ? { borderColor: '#8fb0ff', boxShadow: '0 0 0 1px #8fb0ff' }
+                          ? {
+                              borderColor: '#8fb0ff',
+                              boxShadow: '0 0 0 1px #8fb0ff',
+                            }
                           : undefined
                       }
                     >
