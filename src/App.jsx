@@ -221,6 +221,29 @@ function App() {
     }
   };
 
+  const handleDeleteRequest = async (id) => {
+    const ok = window.confirm('Удалить запрос? Это действие нельзя отменить.');
+    if (!ok) return;
+
+    try {
+      const res = await fetch(`${API_URL}/${id}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || 'Не удалось удалить запрос');
+        return;
+      }
+
+      await loadRequests();
+    } catch (error) {
+      console.error('Не удалось удалить запрос', error);
+    }
+  };
+
   const handleSaveAdminLink = async (id) => {
     const link = (adminLinkInput[id] || '').trim();
     if (!link) return;
@@ -632,6 +655,17 @@ function App() {
                       >
                         Поделиться
                       </button>
+
+                      {isCreator && (
+                        <button
+                          className="delete-button"
+                          type="button"
+                          onClick={() => handleDeleteRequest(request.id)}
+                          style={{ marginTop: 8, width: '100%' }}
+                        >
+                          Удалить запрос
+                        </button>
+                      )}
 
                       {openComments[request.id] && (
                         <div className="comments-block">
