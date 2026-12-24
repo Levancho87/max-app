@@ -3,7 +3,8 @@ process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 const express = require('express');
 const cors = require('cors');
 const multer = require('multer');
-const admin = require('firebase-admin');
+const { initializeApp, cert } = require('firebase-admin/app');
+const { getDatabase } = require('firebase-admin/database');
 
 const app = express();
 app.use(cors());
@@ -28,7 +29,6 @@ const MAX_TITLE_LENGTH = 100;
 const MAX_PRICE_LENGTH = 20;
 const MAX_COMMENT_LENGTH = 500;
 
-// Админы/модеры: список ID из переменной окружения ADMIN_IDS через запятую
 const ADMIN_IDS = (process.env.ADMIN_IDS || '')
   .split(',')
   .map((s) => s.trim())
@@ -103,7 +103,7 @@ const censorText = (text) => {
 };
 // ---------------------------------
 
-// --- FIREBASE ADMIN SDK ---
+// --- FIREBASE ADMIN SDK (модульный импорт v14) ---
 let firebaseDb = null;
 
 function getFirebaseDb() {
@@ -128,12 +128,12 @@ function getFirebaseDb() {
     );
   }
 
-  admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount),
+  initializeApp({
+    credential: cert(serviceAccount),
     databaseURL: FIREBASE_URL,
   });
 
-  firebaseDb = admin.database();
+  firebaseDb = getDatabase();
   return firebaseDb;
 }
 
