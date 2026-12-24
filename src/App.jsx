@@ -169,7 +169,7 @@ function App() {
       const res = await fetch(`${API_URL}/${id}/comments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, author: userName }),
+        body: JSON.stringify({ text, author: userName, userId }),
       });
 
       if (!res.ok) {

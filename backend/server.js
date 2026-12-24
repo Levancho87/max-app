@@ -10,6 +10,9 @@ const FIREBASE_URL =
   process.env.FIREBASE_URL ||
   'https://sovet-druzei-default-rtdb.firebaseio.com';
 
+const BOT_TOKEN = process.env.BOT_TOKEN;
+const BOT_API_BASE = 'https://platform-api2.max.ru';
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
@@ -108,6 +111,63 @@ const isCreator = (request, userId) =>
   isRealUserId(userId) &&
   isRealUserId(request.creatorId) &&
   String(userId).trim() === String(request.creatorId).trim();
+
+// --- УВЕДОМЛЕНИЯ В MAX ---
+const NOTIFY_COOLDOWN_MS = 60 * 1000;
+
+async function notifyUser(userId, text) {
+  try {
+    if (!BOT_TOKEN) {
+      console.warn('[NOTIFY] BOT_TOKEN is not set — пропускаю уведомление');
+      return;
+    }
+
+    if (!isRealUserId(userId)) return;
+
+    const key = String(userId).trim();
+
+    // антиспам: не чаще раза в минуту
+    const lastNotify = await fbGet(`rateLimits/notify_${key}`).catch(() => null);
+    const now = Date.now();
+
+    if (lastNotify && now - Number(lastNotify.at || 0) < NOTIFY_COOLDOWN_MS) {
+      console.log(`[NOTIFY] Пропуск для ${key} (антиспам)`);
+      return;
+    }
+
+    const user = await fbGet(`users/${key}`).catch(() => null);
+    const chatId = user?.chatId;
+
+    if (!chatId) {
+      console.log(`[NOTIFY] Нет chatId для ${key}`);
+      return;
+    }
+
+    await fbPut(`rateLimits/notify_${key}`, { at: now });
+
+    const res = await fetch(
+      `${BOT_API_BASE}/messages?chat_id=${encodeURIComponent(chatId)}`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: BOT_TOKEN,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ text }),
+      },
+    );
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      console.error(`[NOTIFY] Ошибка ${res.status}: ${errText}`);
+    } else {
+      console.log(`[NOTIFY] Отправлено ${key} → chat ${chatId}`);
+    }
+  } catch (error) {
+    console.error('[NOTIFY] Ошибка:', error);
+  }
+}
+// ---------------------------------
 
 // --- ЛИМИТЫ НА СОЗДАНИЕ ЗАПРОСОВ ---
 const DAILY_LIMIT = 3;
@@ -298,6 +358,20 @@ app.post('/api/requests/:id/vote', async (req, res) => {
     }
 
     await fbPut(`requests/${id}`, raw);
+
+    // Уведомляем автора, если голосует не он сам
+    if (
+      isRealUserId(raw.creatorId) &&
+      String(raw.creatorId) !== String(userId)
+    ) {
+      const emoji = type === 'approve' ? '👍' : '👎';
+      const word = type === 'approve' ? 'одобрил(а)' : 'отклонил(а)';
+      notifyUser(
+        raw.creatorId,
+        `${emoji} Ваш запрос «${raw.title}» ${word}. Голосов: 👍 ${raw.approve_votes} / 👎 ${raw.reject_votes}`,
+      ).catch(() => {});
+    }
+
     res.json(normalizeForClient(raw));
   } catch (error) {
     console.error('POST vote error:', error);
@@ -374,7 +448,7 @@ app.post('/api/requests/:id/comments', async (req, res) => {
     const raw = await fbGet(`requests/${id}`);
     if (!raw) return res.status(404).json({ error: 'Заявка не найдена' });
 
-    const { text, author } = req.body || {};
+    const { text, author, userId } = req.body || {};
     const trimmed = typeof text === 'string' ? text.trim() : '';
 
     if (!trimmed) {
@@ -390,6 +464,20 @@ app.post('/api/requests/:id/comments', async (req, res) => {
     };
 
     await fbPut(`requests/${id}`, raw);
+
+    // Уведомляем автора, если комментирует не он сам
+    if (
+      isRealUserId(raw.creatorId) &&
+      (!userId || String(userId) !== String(raw.creatorId))
+    ) {
+      const shortText =
+        trimmed.length > 80 ? `${trimmed.slice(0, 80)}…` : trimmed;
+      notifyUser(
+        raw.creatorId,
+        `💬 Новый комментарий к «${raw.title}» от ${author || 'Гостя'}: ${shortText}`,
+      ).catch(() => {});
+    }
+
     res.status(201).json(normalizeForClient(raw));
   } catch (error) {
     console.error('POST comment error:', error);
@@ -435,4 +523,7 @@ const PORT = process.env.PORT || 3000;
 
 app.listen(PORT, () => {
   console.log(`API server is running on port ${PORT}`);
+  console.log(
+    BOT_TOKEN ? 'BOT_TOKEN is set — уведомления включены' : 'BOT_TOKEN is NOT set — уведомления отключены',
+  );
 });
