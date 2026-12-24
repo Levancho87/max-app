@@ -69,6 +69,7 @@ function App() {
   const [focusId, setFocusId] = useState(getFocusIdFromUrl);
   const [activeTab, setActiveTab] = useState('fresh');
   const [visibleCount, setVisibleCount] = useState(10);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
   const loadRequests = async () => {
     try {
@@ -222,9 +223,6 @@ function App() {
   };
 
   const handleDeleteRequest = async (id) => {
-    const ok = window.confirm('Удалить запрос? Это действие нельзя отменить.');
-    if (!ok) return;
-
     try {
       const res = await fetch(`${API_URL}/${id}`, {
         method: 'DELETE',
@@ -238,9 +236,11 @@ function App() {
         return;
       }
 
+      setConfirmDeleteId(null);
       await loadRequests();
     } catch (error) {
       console.error('Не удалось удалить запрос', error);
+      alert('Ошибка сети при удалении');
     }
   };
 
@@ -656,11 +656,32 @@ function App() {
                         Поделиться
                       </button>
 
-                      {isCreator && (
+                      {isCreator && confirmDeleteId === request.id && (
+                        <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                          <button
+                            className="delete-button"
+                            type="button"
+                            style={{ flex: 1 }}
+                            onClick={() => handleDeleteRequest(request.id)}
+                          >
+                            Точно удалить
+                          </button>
+                          <button
+                            className="secondary-button"
+                            type="button"
+                            style={{ flex: 1 }}
+                            onClick={() => setConfirmDeleteId(null)}
+                          >
+                            Отмена
+                          </button>
+                        </div>
+                      )}
+
+                      {isCreator && confirmDeleteId !== request.id && (
                         <button
                           className="delete-button"
                           type="button"
-                          onClick={() => handleDeleteRequest(request.id)}
+                          onClick={() => setConfirmDeleteId(request.id)}
                           style={{ marginTop: 8, width: '100%' }}
                         >
                           Удалить запрос
