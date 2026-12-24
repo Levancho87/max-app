@@ -15,6 +15,8 @@ const FIREBASE_URL =
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const BOT_API_BASE = 'https://platform-api2.max.ru';
 
+const VOTE_DURATION_MS = 48 * 60 * 60 * 1000;
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
@@ -128,7 +130,6 @@ async function notifyUser(userId, text) {
 
     const key = String(userId).trim();
 
-    // антиспам: не чаще раза в минуту
     const lastNotify = await fbGet(`rateLimits/notify_${key}`).catch(() => null);
     const now = Date.now();
 
@@ -241,6 +242,7 @@ function normalizeForClient(raw) {
     approve_votes: raw.approve_votes ?? 0,
     reject_votes: raw.reject_votes ?? 0,
     adminLink: raw.adminLink ?? null,
+    deadlineAt: raw.deadlineAt ?? null,
     comments,
   };
 }
@@ -292,6 +294,7 @@ app.post('/api/requests', upload.single('image'), async (req, res) => {
       approve_votes: 0,
       reject_votes: 0,
       adminLink: null,
+      deadlineAt: Date.now() + VOTE_DURATION_MS,
       voters: {},
       comments: {},
     };
@@ -334,6 +337,10 @@ app.post('/api/requests/:id/vote', async (req, res) => {
     const raw = await fbGet(`requests/${id}`);
     if (!raw) return res.status(404).json({ error: 'Заявка не найдена' });
 
+    if (raw.deadlineAt && Date.now() > raw.deadlineAt) {
+      return res.status(400).json({ error: 'Голосование уже завершено' });
+    }
+
     const { type, userId } = req.body || {};
 
     if (type !== 'approve' && type !== 'reject') {
@@ -361,7 +368,6 @@ app.post('/api/requests/:id/vote', async (req, res) => {
 
     await fbPut(`requests/${id}`, raw);
 
-    // Уведомляем автора, если голосует не он сам
     if (
       isRealUserId(raw.creatorId) &&
       String(raw.creatorId) !== String(userId)
@@ -467,7 +473,6 @@ app.post('/api/requests/:id/comments', async (req, res) => {
 
     await fbPut(`requests/${id}`, raw);
 
-    // Уведомляем автора, если комментирует не он сам
     if (
       isRealUserId(raw.creatorId) &&
       (!userId || String(userId) !== String(raw.creatorId))
