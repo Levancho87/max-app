@@ -37,40 +37,58 @@ async function saveUser(userId, chatId, firstName) {
   }
 }
 
+async function sendText(chatId, body) {
+  const response = await fetch(`${API_BASE}/messages?chat_id=${chatId}`, {
+    method: 'POST',
+    headers: {
+      Authorization: BOT_TOKEN,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  return response;
+}
+
 async function sendStartMessage(chatId) {
   try {
-    const response = await fetch(`${API_BASE}/messages?chat_id=${chatId}`, {
-      method: 'POST',
-      headers: {
-        Authorization: BOT_TOKEN,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        text: 'Привет! Я помогу тебе узнать мнение друзей о твоей покупке. Нажми кнопку ниже!',
-        attachments: [
-          {
-            type: 'inline_keyboard',
-            payload: {
-              buttons: [
-                [
-                  {
-                    type: 'link',
-                    text: 'Открыть Совет Друзей',
-                    url: WEB_APP_URL,
-                  },
-                ],
+    const withAppButton = {
+      text: 'Привет! Я помогу тебе узнать мнение друзей о твоей покупке. Нажми кнопку ниже!',
+      attachments: [
+        {
+          type: 'inline_keyboard',
+          payload: {
+            buttons: [
+              [
+                {
+                  type: 'open_app',
+                  text: 'Открыть Совет Друзей',
+                  web_app: WEB_APP_URL,
+                },
               ],
-            },
+            ],
           },
-        ],
-      }),
-    });
+        },
+      ],
+    };
+
+    let response = await sendText(chatId, withAppButton);
+
+    if (!response.ok) {
+      const errText = await response.text().catch(() => '');
+      console.error(`[OPEN_APP FAILED] ${response.status} ${errText}`);
+
+      const fallback = {
+        text: 'Привет! Я помогу тебе узнать мнение друзей о твоей покупке. Нажми кнопку «Открыть» внизу чата.',
+      };
+
+      response = await sendText(chatId, fallback);
+    }
 
     if (!response.ok) {
       const text = await response.text().catch(() => '');
       console.error(`[ОШИБКА ОТПРАВКИ] ${response.status} ${text}`);
     } else {
-      console.log('[УСПЕХ] Сообщение с кнопкой отправлено!');
+      console.log('[УСПЕХ] Сообщение отправлено!');
     }
   } catch (error) {
     console.error('[СЕТЕВАЯ ОШИБКА]', error);
