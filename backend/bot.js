@@ -2,11 +2,7 @@ process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const API_BASE = 'https://platform-api2.max.ru';
-
-// Ссылка на твое мини-приложение (Layero)
 const WEB_APP_URL = 'https://max-app-backend.layero.app';
-
-// Эндпоинт Layero для сохранения пользователей
 const SAVE_USER_URL = 'https://max-app-backend.layero.app/api/users';
 
 function sleep(ms) {
@@ -71,16 +67,22 @@ async function sendStartMessage(chatId) {
     });
 
     if (!response.ok) {
-      console.error(`[ОШИБКА ОТПРАВКИ] ${response.status}`);
+      const text = await response.text().catch(() => '');
+      console.error(`[ОШИБКА ОТПРАВКИ] ${response.status} ${text}`);
     } else {
-      console.log(`[УСПЕХ] Сообщение с кнопкой отправлено!`);
+      console.log('[УСПЕХ] Сообщение с кнопкой отправлено!');
     }
   } catch (error) {
-    console.error(`[СЕТЕВАЯ ОШИБКА]`, error);
+    console.error('[СЕТЕВАЯ ОШИБКА]', error);
   }
 }
 
 async function pollUpdates() {
+  if (!BOT_TOKEN) {
+    console.error('BOT_TOKEN is not set');
+    return;
+  }
+
   let marker;
   while (true) {
     try {
@@ -92,32 +94,39 @@ async function pollUpdates() {
         headers: { Authorization: BOT_TOKEN },
       });
 
+      if (!response.ok) {
+        const text = await response.text().catch(() => '');
+        console.error(`[POLL ERROR] ${response.status} ${text}`);
+        await sleep(3000);
+        continue;
+      }
+
       const data = await response.json();
       const updates = Array.isArray(data.updates) ? data.updates : [];
 
       for (const update of updates) {
         if (update?.update_type !== 'message_created') continue;
 
-        const text = update?.message?.body?.text;
+        const rawText = update?.message?.body?.text || '';
+        const text = String(rawText).trim().toLowerCase();
+        console.log(`[MESSAGE] "${rawText}"`);
+
         if (text !== '/start' && text !== 'start') continue;
 
         const chatId =
           update?.message?.recipient?.chat_id ||
           update?.message?.sender?.user_id;
-
         const userId = update?.message?.sender?.user_id;
         const firstName = update?.message?.sender?.first_name || '';
 
-        if (userId && chatId) {
-          await saveUser(userId, chatId, firstName);
-        }
-
         if (chatId) await sendStartMessage(chatId);
+        if (userId && chatId) await saveUser(userId, chatId, firstName);
       }
 
       if (data.marker) marker = data.marker;
     } catch (error) {
-      await sleep(1000);
+      console.error('[POLL CATCH]', error);
+      await sleep(3000);
     }
   }
 }
