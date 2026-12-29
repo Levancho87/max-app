@@ -396,6 +396,34 @@ app.get('/api/requests', async (req, res) => {
   }
 });
 
+// Сохранение пользователя (chatId) из бота — защищено токеном бота
+app.post('/api/users', async (req, res) => {
+  try {
+    const token = req.headers['x-bot-token'];
+    if (BOT_TOKEN && token !== BOT_TOKEN) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    const { userId, chatId, firstName } = req.body || {};
+
+    if (!userId || !chatId) {
+      return res.status(400).json({ error: 'userId and chatId required' });
+    }
+
+    await fbPut(`users/${String(userId).trim()}`, {
+      userId: String(userId),
+      chatId: String(chatId),
+      firstName: firstName || '',
+      updatedAt: Date.now(),
+    });
+
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('POST /api/users error:', error);
+    res.status(500).json({ error: 'Не удалось сохранить пользователя' });
+  }
+});
+
 app.post('/api/requests', upload.single('image'), async (req, res) => {
   try {
     const { title, price, creatorId } = req.body || {};
