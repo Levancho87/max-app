@@ -2,7 +2,7 @@ process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const API_BASE = 'https://platform-api2.max.ru';
-const WEB_APP_URL = 'https://max-app-backend.layero.app';
+const BOT_USERNAME = 'se14054845_1_bot';
 const SAVE_USER_URL = 'https://max-app-backend.layero.app/api/users';
 
 function sleep(ms) {
@@ -38,7 +38,7 @@ async function saveUser(userId, chatId, firstName) {
 }
 
 async function sendText(chatId, body) {
-  const response = await fetch(`${API_BASE}/messages?chat_id=${chatId}`, {
+  return fetch(`${API_BASE}/messages?chat_id=${chatId}`, {
     method: 'POST',
     headers: {
       Authorization: BOT_TOKEN,
@@ -46,7 +46,6 @@ async function sendText(chatId, body) {
     },
     body: JSON.stringify(body),
   });
-  return response;
 }
 
 async function sendStartMessage(chatId) {
@@ -62,7 +61,7 @@ async function sendStartMessage(chatId) {
                 {
                   type: 'open_app',
                   text: 'Открыть Совет Друзей',
-                  web_app: WEB_APP_URL,
+                  web_app: BOT_USERNAME,
                 },
               ],
             ],
