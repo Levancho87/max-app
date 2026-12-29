@@ -2,12 +2,12 @@ process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const API_BASE = 'https://platform-api2.max.ru';
-const FIREBASE_URL =
-  process.env.FIREBASE_URL ||
-  'https://sovet-druzei-default-rtdb.firebaseio.com';
 
 // Ссылка на твое мини-приложение (Layero)
 const WEB_APP_URL = 'https://max-app-backend.layero.app';
+
+// Эндпоинт Layero для сохранения пользователей
+const SAVE_USER_URL = 'https://max-app-backend.layero.app/api/users';
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -17,24 +17,27 @@ async function saveUser(userId, chatId, firstName) {
   if (!userId || !chatId) return;
 
   try {
-    const res = await fetch(`${FIREBASE_URL}/users/${userId}.json`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+    const res = await fetch(SAVE_USER_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-bot-token': BOT_TOKEN,
+      },
       body: JSON.stringify({
         userId: String(userId),
         chatId: String(chatId),
         firstName: firstName || '',
-        updatedAt: Date.now(),
       }),
     });
 
     if (!res.ok) {
-      console.error('[FIREBASE SAVE USER ERROR]', res.status);
+      const text = await res.text().catch(() => '');
+      console.error('[SAVE USER ERROR]', res.status, text);
     } else {
-      console.log(`[FIREBASE] Сохранён user ${userId} → chat ${chatId}`);
+      console.log(`[USER] Сохранён ${userId} → chat ${chatId}`);
     }
   } catch (error) {
-    console.error('[FIREBASE SAVE USER NETWORK ERROR]', error);
+    console.error('[SAVE USER NETWORK ERROR]', error);
   }
 }
 
@@ -43,7 +46,7 @@ async function sendStartMessage(chatId) {
     const response = await fetch(`${API_BASE}/messages?chat_id=${chatId}`, {
       method: 'POST',
       headers: {
-        'Authorization': BOT_TOKEN,
+        Authorization: BOT_TOKEN,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
