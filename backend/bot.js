@@ -1,24 +1,44 @@
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const tls = require('tls');
-const { Agent, fetch } = require('undici');
 
-const secureAgent = new Agent({
-  connect: {
-    ca: [
-      ...tls.rootCertificates,
-      fs.readFileSync(
-        path.join(__dirname, 'certs', 'russian_trusted_root_ca.pem'),
-      ),
-      fs.readFileSync(
-        path.join(__dirname, 'certs', 'russian_trusted_sub_ca.pem'),
-      ),
-    ],
-  },
-});
+const ca = [
+  ...tls.rootCertificates,
+  fs.readFileSync(path.join(__dirname, 'certs', 'russian_trusted_root_ca.pem')),
+  fs.readFileSync(path.join(__dirname, 'certs', 'russian_trusted_sub_ca.pem')),
+];
 
-const secureFetch = (url, options = {}) =>
-  fetch(url, { ...options, dispatcher: secureAgent });
+function httpsFetch(url, options = {}) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    const req = https.request(
+      {
+        hostname: u.hostname,
+        port: u.port || 443,
+        path: u.pathname + u.search,
+        method: options.method || 'GET',
+        headers: options.headers || {},
+        ca,
+      },
+      (res) => {
+        let data = '';
+        res.on('data', (chunk) => (data += chunk));
+        res.on('end', () => {
+          resolve({
+            ok: res.statusCode >= 200 && res.statusCode < 300,
+            status: res.statusCode,
+            text: async () => data,
+            json: async () => JSON.parse(data),
+          });
+        });
+      },
+    );
+    req.on('error', reject);
+    if (options.body) req.write(options.body);
+    req.end();
+  });
+}
 
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const API_BASE = 'https://platform-api2.max.ru';
@@ -33,7 +53,7 @@ async function saveUser(userId, chatId, firstName) {
   if (!userId || !chatId) return;
 
   try {
-    const res = await secureFetch(SAVE_USER_URL, {
+    const res = await httpsFetch(SAVE_USER_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -58,7 +78,7 @@ async function saveUser(userId, chatId, firstName) {
 }
 
 async function sendText(chatId, body) {
-  return secureFetch(`${API_BASE}/messages?chat_id=${chatId}`, {
+  return httpsFetch(`${API_BASE}/messages?chat_id=${chatId}`, {
     method: 'POST',
     headers: {
       Authorization: BOT_TOKEN,
@@ -127,7 +147,7 @@ async function pollUpdates() {
       url.searchParams.set('timeout', '30');
       if (marker) url.searchParams.set('marker', marker);
 
-      const response = await secureFetch(url.toString(), {
+      const response = await httpsFetch(url.toString(), {
         headers: { Authorization: BOT_TOKEN },
       });
 
