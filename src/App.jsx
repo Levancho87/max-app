@@ -76,18 +76,33 @@ function App() {
   const [previewImage, setPreviewImage] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [focusId, setFocusId] = useState(getFocusIdFromUrl);
+  const focusIdRef = useRef(focusId);
+  focusIdRef.current = focusId;
   const [activeTab, setActiveTab] = useState('fresh');
   const [visibleCount, setVisibleCount] = useState(10);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [searchText, setSearchText] = useState('');
 
   const loadRequests = async () => {
     try {
-      const res = await fetch(
-        `${API_URL}?userId=${encodeURIComponent(userIdRef.current)}`,
-      );
-      if (!res.ok) return;
-      const data = await res.json();
-      setRequests(Array.isArray(data) ? data : []);
+      const currentFocus = focusIdRef.current;
+      const uid = encodeURIComponent(userIdRef.current);
+
+      if (currentFocus) {
+        const res = await fetch(`${API_URL}/${currentFocus}?userId=${uid}`);
+        if (res.status === 404) {
+          setRequests([]);
+          return;
+        }
+        if (!res.ok) return;
+        const data = await res.json();
+        setRequests(data ? [data] : []);
+      } else {
+        const res = await fetch(`${API_URL}?userId=${uid}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        setRequests(Array.isArray(data) ? data : []);
+      }
     } catch (error) {
       console.error('Не удалось загрузить запросы', error);
     }
@@ -108,6 +123,10 @@ function App() {
     const timer = setInterval(loadRequests, 5000);
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    loadRequests();
+  }, [focusId]);
 
   const clearFocus = () => {
     setFocusId(null);
@@ -257,7 +276,12 @@ function App() {
       }
 
       setConfirmDeleteId(null);
-      await loadRequests();
+      const wasFocused = String(focusIdRef.current) === String(id);
+      if (wasFocused) {
+        clearFocus();
+      } else {
+        await loadRequests();
+      }
     } catch (error) {
       console.error('Не удалось удалить запрос', error);
       alert('Ошибка сети при удалении');
@@ -385,6 +409,7 @@ function App() {
   };
 
   const isRealUser = String(userId).trim().toLowerCase() !== 'guest';
+  const query = searchText.trim().toLowerCase();
 
   const sortedFiltered = (() => {
     if (focusId) {
@@ -392,6 +417,12 @@ function App() {
     }
 
     let list = [...requests];
+
+    if (query) {
+      list = list.filter((r) =>
+        (r.title || '').toLowerCase().includes(query),
+      );
+    }
 
     if (activeTab === 'mine') {
       list = list.filter(
@@ -458,51 +489,78 @@ function App() {
             )}
 
             {!focusId && (
-              <div
-                style={{
-                  display: 'flex',
-                  gap: 8,
-                  marginTop: 12,
-                }}
-              >
-                {[
-                  { key: 'fresh', label: 'Свежие' },
-                  { key: 'top', label: 'Топ' },
-                  { key: 'mine', label: 'Мои' },
-                ].map((tab) => {
-                  const active = activeTab === tab.key;
-                  return (
-                    <button
-                      key={tab.key}
-                      type="button"
-                      onClick={() => setTab(tab.key)}
-                      style={{
-                        flex: 1,
-                        minHeight: 40,
-                        padding: '8px 10px',
-                        borderRadius: 8,
-                        border: '1px solid #45454f',
-                        background: active ? '#4d5e91' : '#34343f',
-                        color: '#ffffff',
-                        fontSize: 14,
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
-              </div>
+              <>
+                <div
+                  style={{
+                    display: 'flex',
+                    gap: 8,
+                    marginTop: 12,
+                  }}
+                >
+                  {[
+                    { key: 'fresh', label: 'Свежие' },
+                    { key: 'top', label: 'Топ' },
+                    { key: 'mine', label: 'Мои' },
+                  ].map((tab) => {
+                    const active = activeTab === tab.key;
+                    return (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setTab(tab.key)}
+                        style={{
+                          flex: 1,
+                          minHeight: 40,
+                          padding: '8px 10px',
+                          borderRadius: 8,
+                          border: '1px solid #45454f',
+                          background: active ? '#4d5e91' : '#34343f',
+                          color: '#ffffff',
+                          fontSize: 14,
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <input
+                  type="text"
+                  placeholder="Поиск по названию"
+                  value={searchText}
+                  onChange={(e) => {
+                    setSearchText(e.target.value);
+                    setVisibleCount(10);
+                  }}
+                  style={{
+                    width: '100%',
+                    minHeight: 44,
+                    marginTop: 12,
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    border: '1px solid #45454f',
+                    background: '#1e1e24',
+                    color: '#ffffff',
+                    fontSize: 15,
+                    boxSizing: 'border-box',
+                    outline: 'none',
+                  }}
+                />
+              </>
             )}
 
             {visibleRequests.length === 0 ? (
               <p className="empty-state">
                 {focusId
                   ? 'Запрос не найден'
-                  : activeTab === 'mine' && !isRealUser
-                    ? 'Откройте приложение через MAX, чтобы увидеть свои запросы'
-                    : 'Пока нет запросов'}
+                  : query
+                    ? 'Ничего не найдено'
+                    : activeTab === 'mine' && !isRealUser
+                      ? 'Откройте приложение через MAX, чтобы увидеть свои запросы'
+                      : 'Пока нет запросов'}
               </p>
             ) : (
               <ul className="request-list">

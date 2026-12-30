@@ -23,6 +23,10 @@ const TOP_LIMIT = 100;
 const IMAGE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 
+// карточки старше этого срока скрываются из общей ленты, кроме топ-100
+const RECENT_DAYS = 7;
+const RECENT_MS = RECENT_DAYS * 24 * 60 * 60 * 1000;
+
 const COMMENT_COOLDOWN_MS = 5000;
 
 const MAX_TITLE_LENGTH = 100;
@@ -385,7 +389,26 @@ app.get('/api/requests', async (req, res) => {
 
     const raw = await fbGet('requests');
     if (!raw) return res.json([]);
-    const list = Object.values(raw).map((r) => normalizeForClient(r, viewerId));
+
+    const entries = Object.values(raw);
+    const now = Date.now();
+
+    const score = (r) =>
+      (r.approve_votes || 0) +
+      (r.reject_votes || 0) +
+      (r.comments ? Object.keys(r.comments).length : 0) * 2;
+
+    const sortedByScore = [...entries].sort((a, b) => score(b) - score(a));
+    const topIds = new Set(
+      sortedByScore.slice(0, TOP_LIMIT).map((r) => String(r.id)),
+    );
+
+    const visible = entries.filter((r) => {
+      const age = now - Number(r.id);
+      return age < RECENT_MS || topIds.has(String(r.id));
+    });
+
+    const list = visible.map((r) => normalizeForClient(r, viewerId));
     list.sort((a, b) => Number(b.id) - Number(a.id));
     res.json(list);
 
@@ -393,6 +416,20 @@ app.get('/api/requests', async (req, res) => {
   } catch (error) {
     console.error('GET /api/requests error:', error);
     res.status(500).json({ error: 'Не удалось загрузить запросы' });
+  }
+});
+
+// Получить одну карточку по id (для deep link ?id=...)
+app.get('/api/requests/:id', async (req, res) => {
+  try {
+    const id = req.params.id;
+    const viewerId = req.query.userId ? String(req.query.userId) : null;
+    const raw = await fbGet(`requests/${id}`);
+    if (!raw) return res.status(404).json({ error: 'Заявка не найдена' });
+    res.json(normalizeForClient(raw, viewerId));
+  } catch (error) {
+    console.error('GET /api/requests/:id error:', error);
+    res.status(500).json({ error: 'Не удалось загрузить запрос' });
   }
 });
 
