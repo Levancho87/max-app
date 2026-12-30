@@ -1,4 +1,24 @@
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+const fs = require('fs');
+const path = require('path');
+const tls = require('tls');
+const { Agent, fetch } = require('undici');
+
+const secureAgent = new Agent({
+  connect: {
+    ca: [
+      ...tls.rootCertificates,
+      fs.readFileSync(
+        path.join(__dirname, 'certs', 'russian_trusted_root_ca.pem'),
+      ),
+      fs.readFileSync(
+        path.join(__dirname, 'certs', 'russian_trusted_sub_ca.pem'),
+      ),
+    ],
+  },
+});
+
+const secureFetch = (url, options = {}) =>
+  fetch(url, { ...options, dispatcher: secureAgent });
 
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const API_BASE = 'https://platform-api2.max.ru';
@@ -13,7 +33,7 @@ async function saveUser(userId, chatId, firstName) {
   if (!userId || !chatId) return;
 
   try {
-    const res = await fetch(SAVE_USER_URL, {
+    const res = await secureFetch(SAVE_USER_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -38,7 +58,7 @@ async function saveUser(userId, chatId, firstName) {
 }
 
 async function sendText(chatId, body) {
-  return fetch(`${API_BASE}/messages?chat_id=${chatId}`, {
+  return secureFetch(`${API_BASE}/messages?chat_id=${chatId}`, {
     method: 'POST',
     headers: {
       Authorization: BOT_TOKEN,
@@ -107,7 +127,7 @@ async function pollUpdates() {
       url.searchParams.set('timeout', '30');
       if (marker) url.searchParams.set('marker', marker);
 
-      const response = await fetch(url.toString(), {
+      const response = await secureFetch(url.toString(), {
         headers: { Authorization: BOT_TOKEN },
       });
 

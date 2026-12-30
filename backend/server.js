@@ -1,10 +1,29 @@
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
-
 const express = require('express');
 const cors = require('cors');
 const multer = require('multer');
 const { initializeApp, cert } = require('firebase-admin/app');
 const { getDatabase } = require('firebase-admin/database');
+const fs = require('fs');
+const path = require('path');
+const tls = require('tls');
+const { Agent, fetch: undiciFetch } = require('undici');
+
+const secureAgent = new Agent({
+  connect: {
+    ca: [
+      ...tls.rootCertificates,
+      fs.readFileSync(
+        path.join(__dirname, 'certs', 'russian_trusted_root_ca.pem'),
+      ),
+      fs.readFileSync(
+        path.join(__dirname, 'certs', 'russian_trusted_sub_ca.pem'),
+      ),
+    ],
+  },
+});
+
+const secureFetch = (url, options = {}) =>
+  undiciFetch(url, { ...options, dispatcher: secureAgent });
 
 const app = express();
 app.use(cors());
@@ -23,7 +42,6 @@ const TOP_LIMIT = 100;
 const IMAGE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 
-// карточки старше этого срока скрываются из общей ленты, кроме топ-100
 const RECENT_DAYS = 7;
 const RECENT_MS = RECENT_DAYS * 24 * 60 * 60 * 1000;
 
@@ -107,7 +125,7 @@ const censorText = (text) => {
 };
 // ---------------------------------
 
-// --- FIREBASE ADMIN SDK (модульный импорт v14) ---
+// --- FIREBASE ADMIN SDK ---
 let firebaseDb = null;
 
 function getFirebaseDb() {
@@ -205,7 +223,7 @@ async function notifyUser(userId, text) {
 
     await fbPut(`rateLimits/notify_${key}`, { at: now });
 
-    const res = await fetch(
+    const res = await secureFetch(
       `${BOT_API_BASE}/messages?chat_id=${encodeURIComponent(chatId)}`,
       {
         method: 'POST',
@@ -419,7 +437,6 @@ app.get('/api/requests', async (req, res) => {
   }
 });
 
-// Получить одну карточку по id (для deep link ?id=...)
 app.get('/api/requests/:id', async (req, res) => {
   try {
     const id = req.params.id;
@@ -433,7 +450,6 @@ app.get('/api/requests/:id', async (req, res) => {
   }
 });
 
-// Сохранение пользователя (chatId) из бота — защищено токеном бота
 app.post('/api/users', async (req, res) => {
   try {
     const token = req.headers['x-bot-token'];
